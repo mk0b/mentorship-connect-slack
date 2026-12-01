@@ -1,0 +1,144 @@
+import type { KnownBlock, View } from "@slack/types";
+import type { Org } from "../../services/orgConfig.service";
+import type { MatchWithPeople } from "../../services/match.service";
+import type { Profile } from "../../services/profile.service";
+import { DAY_NAMES, slackDate, totalWeeks, weekOfCycle } from "../../lib/time";
+import { formatTopics, parseTopics } from "../../lib/topics";
+import { IDS } from "../ids";
+import { context, divider, header, plain, section } from "./common";
+
+const ROLE_LABEL = { MENTOR: "🧭 Mentor", MENTEE: "🌱 Mentee", BOTH: "🔄 Mentor & Mentee" } as const;
+
+export interface HomeInput {
+  profile: Profile;
+  matches: MatchWithPeople[];
+  org: Org;
+  stats?: { activeProfiles: number; activeMatches: number };
+  now?: Date;
+}
+
+export function buildHomeView({ profile, matches, org, stats, now = new Date() }: HomeInput): View {
+  const topics = parseTopics(profile.topics);
+  const isSetUp = topics.length > 0;
+  const blocks: KnownBlock[] = [header("🤝 Mentorship Connect")];
+
+  if (!isSetUp) {
+    blocks.push(
+      section(
+        `*Welcome, ${profile.displayName}!* 👋\nSet up your profile so we can pair you with a mentor or mentee who shares your interests. Matches run in *${org.cycleWeeks}-week cycles* with check-ins every ${org.checkinFrequencyWeeks} weeks.`,
+      ),
+    );
+  }
+
+  // ── Profile ────────────────────────────────────────────────
+  const status = profile.isActive ? "🟢 Active — available for matching" : "⏸️ Paused — not being matched";
+  const fields = [
+    `*Status*\n${status}`,
+    `*Role*\n${ROLE_LABEL[profile.role]}`,
+  ];
+  if (profile.role !== "MENTEE") fields.push(`*Max mentees*\n${profile.maxMentees}`);
+
+  blocks.push(
+    divider(),
+    {
+      type: "section",
+      text: { type: "mrkdwn", text: "*Your profile*" },
+      accessory: {
+        type: "button",
+        action_id: IDS.actions.editProfile,
+        text: plain(isSetUp ? "✏️ Edit Profile" : "🚀 Set Up Profile"),
+        ...(isSetUp ? {} : { style: "primary" as const }),
+      },
+    },
+    { type: "section", fields: fields.map((text) => ({ type: "mrkdwn", text })) },
+    section(`*Topics*\n${formatTopics(topics)}`),
+  );
+  if (profile.bio.trim()) blocks.push(section(`*Bio*\n${profile.bio.trim()}`));
+
+  // ── Matches ────────────────────────────────────────────────
+  blocks.push(divider(), section("*Your mentorships*"));
+  if (matches.length === 0) {
+    blocks.push(
+      context(
+        profile.isActive && isSetUp
+          ? `No active match yet. The next matching round runs on *${DAY_NAMES[org.matchDayOfWeek]}*.`
+          : "No active match. Set up your profile and make sure you're *Active* to be matched.",
+      ),
+    );
+  }
+  for (const m of matches) {
+    const iAmMentor = m.mentorId === profile.id;
+    const partner = iAmMentor ? m.mentee : m.mentor;
+    const who = partner.isDemo ? `*${partner.displayName}*` : `<@${partner.slackUserId}>`;
+    const total = totalWeeks(m.startedAt, m.endsAt);
+    const week = Math.min(weekOfCycle(m.startedAt, now), total);
+    blocks.push(
+      {
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: `${iAmMentor ? "🧭 You're mentoring" : "🌱 Your mentor is"} ${who}\n*Shared topics:* ${formatTopics(parseTopics(m.matchedTopics), "_—_")}`,
+        },
+        accessory: {
+          type: "button",
+          action_id: IDS.actions.logNote,
+          value: m.id,
+          text: plain("📝 Log Note"),
+        },
+      },
+      context(
+        `📅 Week *${week}* of ${total}`,
+        `Ends ${slackDate(m.endsAt)}`,
+        m.channelId ? `<#${m.channelId}>` : "_demo match — no DM_",
+      ),
+      {
+        type: "actions",
+        elements: [{ type: "button", action_id: IDS.actions.viewNotes, value: m.id, text: plain("📚 View Past Notes") }],
+      },
+    );
+  }
+
+  // ── Admin ──────────────────────────────────────────────────
+  if (profile.isAdmin) {
+    blocks.push(
+      divider(),
+      header("🛠️ Admin"),
+      {
+        type: "section",
+        fields: [
+          { type: "mrkdwn", text: `*Matching mode*\n${org.matchingMode === "AUTO" ? "✅ Auto-Match" : "Browse & Request"}` },
+          { type: "mrkdwn", text: `*Cycle length*\n${org.cycleWeeks} weeks` },
+          { type: "mrkdwn", text: `*Match day*\n${DAY_NAMES[org.matchDayOfWeek]}` },
+          { type: "mrkdwn", text: `*Check-ins*\nEvery ${org.checkinFrequencyWeeks} weeks` },
+          ...(stats
+            ? [
+                { type: "mrkdwn" as const, text: `*Active profiles*\n${stats.activeProfiles}` },
+                { type: "mrkdwn" as const, text: `*Active matches*\n${stats.activeMatches}` },
+              ]
+            : []),
+        ],
+      },
+      context("🔒 *Browse & Request* (mentees pick from a mentor directory): _coming in V2_"),
+      context(org.lastMatchRunAt ? `Last matching run: ${slackDate(org.lastMatchRunAt, "{date_short} {time}")}` : "Matching hasn't run yet."),
+      {
+        type: "actions",
+        elements: [
+          {
+            type: "button",
+            action_id: IDS.actions.runAutoMatch,
+            style: "primary",
+            text: plain("⚡ Run Auto-Match Now"),
+            confirm: {
+              title: plain("Run matching now?"),
+              text: { type: "mrkdwn", text: "This pairs every eligible mentee right away and opens their group DMs." },
+              confirm: plain("Run it"),
+              deny: plain("Cancel"),
+            },
+          },
+        ],
+      },
+    );
+  }
+
+  return { type: "home", blocks };
+}

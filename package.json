@@ -1,0 +1,47 @@
+{
+  "name": "mentorship-connect-slack",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Slack-first mentorship matching and facilitation app",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "tick": "tsx src/index.ts --tick-now",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev && prisma generate",
+    "db:reset": "prisma migrate reset --force",
+    "db:studio": "prisma studio",
+    "seed": "tsx prisma/seed.ts",
+    "seed:reset": "tsx prisma/seed.ts --reset-matches",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "@slack/bolt": "^5.1.0",
+    "@slack/types": "^3.3.1",
+    "@slack/web-api": "^8.5.0",
+    "dotenv": "^18.0.10",
+    "node-cron": "^4.6.0",
+    "zod": "^4.6.7"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true,
+    "prisma@7.10.1": true,
+    "@prisma/engines@7.10.1": true,
+    "esbuild@0.28.2": true
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "prisma": "^7.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

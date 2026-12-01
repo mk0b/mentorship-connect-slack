@@ -1,0 +1,42 @@
+{
+  "_metadata": { "major_version": 1, "minor_version": 1 },
+  "display_information": {
+    "name": "Mentorship Connect",
+    "description": "Structured mentor matching, shared session notes, and check-ins — right in Slack.",
+    "long_description": "Mentorship Connect pairs mentees with mentors who share their interests, opens a shared group DM for each pair, and keeps multi-week mentorships on track with stage-appropriate check-in prompts and a shared growth log of session notes. Set your role, topics, and availability from the Home tab, and use /mentor-notes to capture what you discussed, what helped, and your next action items.",
+    "background_color": "#2d3a4a"
+  },
+  "features": {
+    "app_home": {
+      "home_tab_enabled": true,
+      "messages_tab_enabled": true,
+      "messages_tab_read_only_enabled": true
+    },
+    "bot_user": { "display_name": "Mentorship Connect", "always_online": true },
+    "slash_commands": [
+      {
+        "command": "/mentor-setup",
+        "description": "Set up or edit your mentorship profile",
+        "should_escape": false
+      },
+      {
+        "command": "/mentor-notes",
+        "description": "Log a session note for your mentorship match",
+        "usage_hint": "[view]",
+        "should_escape": false
+      }
+    ]
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": ["app_mentions:read", "chat:write", "commands", "im:write", "mpim:write", "users:read"]
+    }
+  },
+  "settings": {
+    "event_subscriptions": { "bot_events": ["app_home_opened", "app_mention"] },
+    "interactivity": { "is_enabled": true },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": true,
+    "token_rotation_enabled": false
+  }
+}

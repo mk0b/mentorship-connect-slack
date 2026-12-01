@@ -1,0 +1,127 @@
+// Mentorship Connect data model.
+// SQLite for local dev; to move to Postgres, change `provider` (and the driver
+// adapter in src/db/client.ts). Enums and Json are portable as-is.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum MatchingMode {
+  AUTO
+  BROWSE
+}
+
+enum Role {
+  MENTOR
+  MENTEE
+  BOTH
+}
+
+enum MatchStatus {
+  ACTIVE
+  COMPLETED
+  PAUSED
+}
+
+enum CheckinKind {
+  KICKOFF
+  CHECKIN
+  MIDPOINT
+  WRAPUP
+}
+
+model OrgConfig {
+  id                    String       @id @default(cuid())
+  workspaceId           String       @unique // Slack team_id
+  matchingMode          MatchingMode @default(AUTO)
+  cycleWeeks            Int          @default(8)
+  matchDayOfWeek        Int          @default(1) // 0=Sun … 6=Sat
+  checkinFrequencyWeeks Int          @default(2)
+  lastMatchRunAt        DateTime?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  users   UserProfile[]
+  matches Match[]
+}
+
+model UserProfile {
+  id          String   @id @default(cuid())
+  workspaceId String
+  slackUserId String
+  displayName String
+  role        Role     @default(MENTEE)
+  topics      Json     @default("[]") // string[] of topic values from src/config/topics.ts
+  bio         String   @default("")
+  maxMentees  Int      @default(1) // only meaningful for MENTOR/BOTH
+  isActive    Boolean  @default(true) // false = paused, excluded from matching
+  isAdmin     Boolean  @default(false)
+  isDemo      Boolean  @default(false) // seeded fake users; never DM'd
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  org           OrgConfig @relation(fields: [workspaceId], references: [workspaceId])
+  mentorMatches Match[]   @relation("MentorMatches")
+  menteeMatches Match[]   @relation("MenteeMatches")
+
+  @@unique([workspaceId, slackUserId])
+  @@index([workspaceId, isActive])
+}
+
+model Match {
+  id            String      @id @default(cuid())
+  workspaceId   String
+  mentorId      String
+  menteeId      String
+  channelId     String? // 3-way MPIM id (or 1:1 DM for demo matches); null if nothing could be opened
+  status        MatchStatus @default(ACTIVE)
+  matchedTopics Json        @default("[]")
+  startedAt     DateTime    @default(now())
+  endsAt        DateTime
+  currentWeek   Int         @default(1)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  org      OrgConfig     @relation(fields: [workspaceId], references: [workspaceId])
+  mentor   UserProfile   @relation("MentorMatches", fields: [mentorId], references: [id])
+  mentee   UserProfile   @relation("MenteeMatches", fields: [menteeId], references: [id])
+  notes    SessionNote[]
+  checkins CheckinLog[]
+
+  @@index([workspaceId, status])
+  @@index([mentorId, status])
+  @@index([menteeId, status])
+  @@index([channelId])
+}
+
+model SessionNote {
+  id            String   @id @default(cuid())
+  matchId       String
+  authorSlackId String
+  agendaTopics  String // "Topics to Discuss"
+  takeaways     String // "What Helped Me Learn/Grow"
+  actionItems   String // "Next Action Items"
+  createdAt     DateTime @default(now())
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, createdAt])
+}
+
+// Makes check-in prompts idempotent across restarts and repeated cron ticks.
+model CheckinLog {
+  id      String      @id @default(cuid())
+  matchId String
+  week    Int
+  kind    CheckinKind
+  sentAt  DateTime    @default(now())
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, kind, week])
+}
