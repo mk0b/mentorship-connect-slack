@@ -19,7 +19,9 @@ export async function runTick(client: WebClient, now = new Date()) {
   log.info(`Scheduler tick @ ${now.toString()}`);
   for (const org of await listOrgs()) {
     try {
-      if (isMatchDay(org.matchDayOfWeek, now)) {
+      // Ticks are hourly: match once on match day, at the first tick from MATCH_HOUR (server TZ),
+      // so intro DMs don't go out at midnight.
+      if (isMatchDay(org.matchDayOfWeek, now) && now.getHours() >= env().MATCH_HOUR) {
         // Channel cohorts are the only programs; there is no workspace-wide pool.
         const summaries: MatchRunSummary[] = [];
         for (const cohort of await listActiveCohorts(org.workspaceId)) {
@@ -29,8 +31,8 @@ export async function runTick(client: WebClient, now = new Date()) {
         }
         if (summaries.length) await sendAdminSummary(client, org.workspaceId, summaries);
       }
-      const { sent, completed } = await processCheckins(client, org, now);
-      log.info(`Org ${org.workspaceId}: ${sent} check-in(s) sent, ${completed} match(es) completed`);
+      const { sent, completed, deferred } = await processCheckins(client, org, now);
+      log.info(`Org ${org.workspaceId}: ${sent} check-in(s) sent, ${completed} match(es) completed, ${deferred} waiting for local daytime`);
     } catch (err) {
       log.error(`Tick failed for org ${org.workspaceId}`, err);
     }
@@ -46,7 +48,7 @@ async function sendAdminSummary(client: WebClient, workspaceId: string, summarie
 }
 
 export function startScheduler(client: WebClient) {
-  const { CRON_SCHEDULE, TZ } = env();
-  cron.schedule(CRON_SCHEDULE, () => void runTick(client), { timezone: TZ, name: "mentorship-tick", noOverlap: true });
-  log.info(`Scheduler started: "${CRON_SCHEDULE}" (${TZ})`);
+  const { SCHEDULER_CRON, TZ, MATCH_HOUR } = env();
+  cron.schedule(SCHEDULER_CRON, () => void runTick(client), { timezone: TZ, name: "mentorship-tick", noOverlap: true });
+  log.info(`Scheduler started: "${SCHEDULER_CRON}" (${TZ}); match day runs from ${MATCH_HOUR}:00`);
 }

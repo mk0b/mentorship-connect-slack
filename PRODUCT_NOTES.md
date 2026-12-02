@@ -39,16 +39,51 @@
   - The channel card is **kept in sync with cohort settings**. Saving *Configure Cohort* updates the original card in place, so the button appears or disappears when the mode changes. Cohorts created before cards were tracked get a fresh card once.
 - **Cohort Role Pre-Assignment (Interns vs. Mentors):**
   - People teams usually know up front who the interns (Mentees) and employee volunteers (Mentors) are, and interns shouldn't be able to register as Mentors. *Configure Cohort* has two optional `multi_users_select` inputs, **Designated Mentees** and **Designated Mentors**, stored on the `Cohort` as `designatedMenteeIds` / `designatedMentorIds`.
-  - **Profile setup:** designated people see their role read-only (🔒 *"Your role is set to Mentee for Summer Interns 2026"*) and only pick topics and bio. Locked mentees don't see *Max mentees*. Cohorts with both lists empty keep the open Mentor / Mentee / Both choice.
-  - **Enforced server-side, not just in the UI:** the lock is applied when a profile is created or refreshed, when the profile form is submitted, and immediately to existing profiles when an admin saves designations. Inside a cohort, auto-matching only uses designated people on their designated side, even if their profile role says otherwise. Manual matches in that cohort reject a designated mentee as mentor and vice versa.
-  - `UserProfile.role` stays **global**, consistent with shared profiles. If someone is a designated mentee in one cohort and a designated mentor in another, their profile role becomes `BOTH`, and each cohort still matches them only on its designated side. The same person can't be in both lists of one cohort.
+  - **Profile setup:** in the designating cohort, designated people see their role read-only (🔒 *"Your role is set to Mentee for Summer Interns 2026"*) with no Active/Paused toggle. Locks are **per cohort** (see *Per-Cohort Roles* below), so the same person chooses freely in other cohorts. Cohorts with both lists empty keep the open Mentor / Mentee / Both choice.
+  - **Enforced server-side, not just in the UI:** saving designations creates or updates each designated person's `CohortMembership` with the locked role (creating their profile if needed). The profile form re-checks locks on submit, and auto-matching applies the designated side even if a membership row says otherwise. Manual matches in that cohort reject a designated mentee as mentor and vice versa. The same person can't be in both lists of one cohort.
+  - ~~`UserProfile.role` stays **global**… their profile role becomes `BOTH`…~~ *Superseded (Dec 2026) by **Per-Cohort Roles** below. There is no global role any more.*
   - Designations are about roles, not membership: cohort matching still pulls candidates from current channel members.
+- **Per-Cohort Roles (`CohortMembership`)**, decided Dec 2026:
+  - **Why:** a person can be a locked **Mentee** in an internship cohort while freely choosing **Mentor**, **Mentee** or **Both** in an open, company-wide cohort. A single global role couldn't express that.
+  - **Model:**
+    - `UserProfile` keeps only shared fields: name, topics, bio, `maxMentees` (one capacity across all cohorts) and admin flag.
+    - A new `CohortMembership` (unique on `[cohortId, slackUserId]`) holds the per-cohort `role` and `isActive` (Active/Paused). It links to `UserProfile` by `(workspaceId, slackUserId)`, because Slack user ids are only unique within a workspace.
+  - **Set Up My Profile:** shared topics, bio and max mentees, then one section per cohort channel the person is in. A locked cohort shows a read-only role; every other cohort gets a Mentor / Mentee / Both choice plus Active/Paused. Opening the form from a cohort's channel card lists that cohort first. A new cohort's role starts unselected, so it's always a deliberate choice.
+  - **Matching:**
+    - Auto-match candidates are channel members **with an active membership in that cohort**, using that membership's role (a designation still wins).
+    - Channel members who haven't chosen a role there yet aren't matched until they do.
+    - Manual matches reject someone whose membership in that cohort is the wrong side or paused. People without a membership there get one with the role implied by the pairing, or their designated role.
+  - **App Home:** each program shows *"Your role: …"* (🔒 if locked, ⏸️ if paused, or a nudge if not chosen yet). Admin rows show active-member counts per cohort.
+  - **Migration:** existing global roles and status became memberships for every cohort a person was known to belong to: designations first, then match participants and demo members (SQL), then live channel members via a one-off Slack backfill. After that, `UserProfile.role` and `isActive` were dropped.
 - **Ongoing Facilitation & Shared Notes:**
   - Every match opens a **3-way Group DM** (Mentor + Mentee + Bot) with a tailored kickoff card.
   - **Group DM Topic Header:** Slack group DMs (MPIMs) can't be renamed like channels, so right after opening one the bot calls `conversations.setTopic` to label it, e.g. *"Mentorship: Priya Shah & Alex Kim • Summer Interns 2026"*. This needs the `mpim:write.topic` and `im:write.topic` scopes. It's best effort: if the topic can't be set, the match still launches.
   - **Shared Session Notes (`/mentor-notes` + DM button):** Opens a Block Kit modal to log *Topics Discussed*, *Takeaways / Growth Wins*, and *Action Items*, posting a formatted summary card straight to their shared DM. *(The first field was renamed from "Topics to Discuss" to **"Topics Discussed"**, in both the modal and the note card, because notes are logged after a session.)*
   - **Shared "Main Goal" for the Cycle:** Each match has an optional `mainGoal`, plus who set it and when. A **🎯 Set / Update Main Goal** button appears on the kickoff card and on the App Home match card, and the kickoff card asks the pair to agree on a goal first. Either partner can set or update it in a modal. Each change posts a short confirmation in the group DM and refreshes both partners' Home tabs. The goal is shown prominently on the Home match card and repeated in every check-in prompt, which nudges pairs who haven't set one.
   - **Automated Check-Ins:** Periodic prompts tailored to their cycle stage (kickoff goal-setting, mid-cycle check-in, end-of-cycle wrap-up/renewal).
+- **Two-Tier Cycle Feedback & Offboarding**, decided Dec 2026:
+  - **One wrap-up flow:** the **🏁 Complete / Wrap Up Cycle** button (App Home match card), **🏁 Wrap up & give feedback** (final-week check-in) and **🏁 Share Feedback** (completion message) all open the same modal. Submitting it is what closes an active match.
+  - **What it asks:**
+    1. **Experience rating** (1–5).
+    2. **💛 Shared kudos for your partner:** optional, posted as an appreciation card in their group DM.
+    3. **🔒 Private feedback for program admins:** optional, stored in `CycleFeedback.privateAdminFeedback` only and never posted to Slack or shown to the partner.
+    4. **Early-exit reason:** optional, admins only, stored on `Match.endedEarlyReason`, and only asked when ending before `endsAt`.
+    5. **⏸️ Pause me in this cohort for the next round:** sets the person's `CohortMembership.isActive` to false.
+  - **Both partners can give feedback.** `CycleFeedback` is unique per `(matchId, authorSlackId)` and records the author's side (`MENTOR`/`MENTEE`), so re-submitting updates it. When one partner wraps up, the completion message invites the other with a **Share Feedback** button, which works on completed matches.
+  - **Automatic end:** when a match reaches `endsAt`, the scheduler completes it (during the pair's local daytime) and posts the completion message, inviting both partners to share feedback.
+  - **Channel offboarding (`member_left_channel`):**
+    - When someone leaves a cohort channel, their membership in that cohort is paused.
+    - If they still have an **active** match there, every workspace admin gets a DM listing those matches, each with **🏁 Close match** (records an admin-only reason and tells the pair) and **🤝 Reassign (Create Manual Match)**.
+    - If the **bot** is removed from a channel, that cohort is deactivated.
+- **Session Resource Logging & Mentor Toolkit**, decided Dec 2026:
+  - `SessionNote.resources` stores links, videos and books shared in a session, one per line. *Log Session Note* has a **📚 Resources Shared (Links, Videos, Books)** input below *Next action items*.
+  - **Mentor toolkit:** `UserProfile.defaultResources` holds a person's go-to resources, edited in *Set Up My Profile*. When it's set, the note modal offers **📎 Attach my saved resources (N)**, which merges the toolkit into the note and removes duplicates.
+  - The DM note card and *Past Session Notes* show resources as a clean bullet list, with bare URLs auto-linked by Slack, so pairs can easily find past links and books.
+- **Timezone-Aware Delivery**, decided Dec 2026:
+  - `UserProfile.timezone` caches Slack's `users.info` `user.tz` whenever a profile is created or refreshed (Home open, profile edits, matching, and so on).
+  - The scheduler now ticks **hourly** (`SCHEDULER_CRON`, default `0 * * * *`). Check-ins, wrap-up prompts and end-of-cycle completion only go to a pair's group DM during **local daytime, 10:00–17:00**, for **both** partners. With hourly ticks, same-timezone pairs hear from the bot at about 10:00 their time.
+  - If partners are 7+ hours apart, their daytimes never overlap, so the **mentee's** daytime is used. Unknown timezones fall back to the server `TZ`. `CheckinLog` keeps hourly ticks from double-posting.
+  - Weekly auto-matching still runs once on match day, at the first tick at or after `MATCH_HOUR` (default 10:00 server time), so intro DMs don't go out at midnight.
 - **Flexible Program Duration (Weeks *or* Fixed End Date):**
   - Each `Cohort` has `cycleWeeks` and an optional `endDate`. *(This originally also existed on `OrgConfig` for the General Pool, which has since been removed.)* In *Configure Cohort*, right below the cohort name, a **"Cycle duration"** radio offers `Cycle length (weeks)` or `Specific end date`. It defaults to the end date when one is set.
   - **Only the chosen input is shown.** The radio uses `dispatch_action`, and its `block_actions` handler re-renders the modal with `views.update` (passing the view `hash`), showing either the weeks input or the date picker. The *"move active matches"* option appears only with an end date. Values typed into the hidden input are kept in `private_metadata`, so toggling back and forth doesn't lose them.
@@ -64,6 +99,7 @@
 - **Browse & Request Mode:** Allow mentees to filter and request open mentors directly in App Home when `matchingMode === "BROWSE"`.
 - **Cloud Hosting & Production Deployment:** Migrate SQLite to PostgreSQL and host on Render/Railway/Fly.io with HTTP Request URLs instead of Socket Mode.
 - **Lightweight Web Dashboard (Optional):** Next.js companion app with Sign in with Slack OAuth to view long-term mentorship history and admin program metrics.
+- **Admin Analytics & Feedback Export Dashboard:** A view for program admins showing per-cohort participation, match completion and early-exit rates, average experience ratings, session-note activity, and the private `CycleFeedback` and `endedEarlyReason` entries. V1 stores these but has no UI to read them. Include CSV export of feedback for People-team reporting.
 
 ### 5. Future Polish / Low-Priority To-Dos
 - [ ] **Messaging & Copy Audit:** Do a full review and tone polish of all kickoff messages, check-in prompts, and modal copy.

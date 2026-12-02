@@ -50,3 +50,36 @@ export function programEndsAt(program: { cycleWeeks: number; endDate: Date | nul
   if (program.endDate && program.endDate.getTime() > startedAt.getTime()) return program.endDate;
   return addWeeks(startedAt, program.cycleWeeks);
 }
+
+// ── Timezone-aware delivery ──────────────────────────────────
+
+/** Automated prompts go out during local daytime: from 10:00 up to (not including) 17:00. */
+export const DELIVERY_WINDOW = { startHour: 10, endHour: 17 } as const;
+
+/** Hour of day (0–23) at `date` in an IANA timezone. Falls back to process TZ for bad/missing zones. */
+export function localHour(date: Date, timeZone: string | null | undefined): number {
+  if (!timeZone) return date.getHours();
+  try {
+    const h = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hourCycle: "h23" }).format(date);
+    return Number(h) % 24;
+  } catch {
+    return date.getHours();
+  }
+}
+
+export function isDaytime(date: Date, timeZone: string | null | undefined): boolean {
+  const h = localHour(date, timeZone);
+  return h >= DELIVERY_WINDOW.startHour && h < DELIVERY_WINDOW.endHour;
+}
+
+/**
+ * Whether a pair's shared group DM can get an automated prompt right now: when it's daytime
+ * for both partners. If their daytimes never overlap (time zones 7+ hours apart), use the
+ * mentee's daytime instead. With hourly ticks, same-timezone pairs get prompts at ~10:00 local.
+ */
+export function canDeliverToPair(now: Date, mentorTz: string | null | undefined, menteeTz: string | null | undefined): boolean {
+  const diff = (localHour(now, mentorTz) - localHour(now, menteeTz) + 24) % 24;
+  const apart = Math.min(diff, 24 - diff);
+  const windowHours = DELIVERY_WINDOW.endHour - DELIVERY_WINDOW.startHour;
+  return apart < windowHours ? isDaytime(now, mentorTz) && isDaytime(now, menteeTz) : isDaytime(now, menteeTz);
+}

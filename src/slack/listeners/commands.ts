@@ -2,7 +2,7 @@ import type { App } from "@slack/bolt";
 import type { WebClient } from "@slack/web-api";
 import { activeMatchesForProfile, type MatchWithPeople } from "../../services/match.service";
 import { listNotes } from "../../services/notes.service";
-import { upsertFromSlack } from "../../services/profile.service";
+import { getProfile, upsertFromSlack } from "../../services/profile.service";
 import { buildNoteModal } from "../blocks/noteModal";
 import { buildPastNotesModal } from "../blocks/pastNotesModal";
 import { openProfileModal } from "../openProfileModal";
@@ -49,6 +49,7 @@ export function registerCommands(app: App) {
       return;
     }
 
-    await client.views.open({ trigger_id: command.trigger_id, view: buildNoteModal(matches, command.user_id) });
+    const author = await getProfile(workspaceId, command.user_id);
+    await client.views.open({ trigger_id: command.trigger_id, view: buildNoteModal(matches, command.user_id, author?.defaultResources) });
   });
 }

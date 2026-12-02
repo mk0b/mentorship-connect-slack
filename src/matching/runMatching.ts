@@ -3,7 +3,7 @@ import { prisma } from "../db/client";
 import { log } from "../lib/log";
 import { programEndsAt } from "../lib/time";
 import { parseTopics } from "../lib/topics";
-import { cohortMemberIds, designatedMentees, designatedMentors, getCohort, markCohortMatchRun } from "../services/cohort.service";
+import { cohortMemberIds, designatedRoleIn, getCohort, markCohortMatchRun } from "../services/cohort.service";
 import { createMatch, pairHistory } from "../services/match.service";
 import { pairKey, runEngine, type EngineCandidate } from "./engine";
 import { launchMatch } from "./launchMatch";
@@ -63,31 +63,32 @@ async function doRun(client: WebClient, workspaceId: string, cohortId: string, n
     return summary;
   }
 
-  const profiles = await prisma.userProfile.findMany({
-    where: { workspaceId, slackUserId: { in: [...members] } },
+  // Role and Active/Paused come from each person's membership in *this* cohort. Channel
+  // members who haven't chosen a role here yet (no membership) aren't eligible.
+  const memberships = await prisma.cohortMembership.findMany({
+    where: { cohortId, slackUserId: { in: [...members] } },
     include: {
-      // Mentor capacity is shared across all cohorts…
-      mentorMatches: { where: { status: "ACTIVE" }, select: { id: true } },
-      // …but a mentee may have one active mentor per cohort.
-      menteeMatches: { where: { status: "ACTIVE", cohortId }, select: { id: true } },
+      profile: {
+        include: {
+          // Mentor capacity is shared across all cohorts…
+          mentorMatches: { where: { status: "ACTIVE" }, select: { id: true } },
+          // …but a mentee may have one active mentor per cohort.
+          menteeMatches: { where: { status: "ACTIVE", cohortId }, select: { id: true } },
+        },
+      },
     },
   });
-  const byId = new Map(profiles.map((p) => [p.id, p]));
+  const byId = new Map(memberships.map((m) => [m.profile.id, m.profile]));
 
-  // Pre-assigned cohort roles win over the profile role inside this cohort.
-  const forcedMentees = new Set(designatedMentees(cohort));
-  const forcedMentors = new Set(designatedMentors(cohort));
-  const roleInCohort = (p: (typeof profiles)[number]) =>
-    forcedMentees.has(p.slackUserId) ? "MENTEE" : forcedMentors.has(p.slackUserId) ? "MENTOR" : p.role;
-
-  const candidates: EngineCandidate[] = profiles.map((p) => ({
-    id: p.id,
-    role: roleInCohort(p),
-    topics: parseTopics(p.topics),
-    maxMentees: p.maxMentees,
-    isActive: p.isActive,
-    activeMenteeCount: p.mentorMatches.length,
-    hasActiveMentor: p.menteeMatches.length > 0,
+  const candidates: EngineCandidate[] = memberships.map((m) => ({
+    id: m.profile.id,
+    // A designation wins even if the membership row says otherwise (belt and braces).
+    role: designatedRoleIn(cohort, m.slackUserId) ?? m.role,
+    topics: parseTopics(m.profile.topics),
+    maxMentees: m.profile.maxMentees,
+    isActive: m.isActive,
+    activeMenteeCount: m.profile.mentorMatches.length,
+    hasActiveMentor: m.profile.menteeMatches.length > 0,
   }));
   // No repeat pairs anywhere in the workspace.
   const history = new Set((await pairHistory(workspaceId)).map((h) => pairKey(h.mentorId, h.menteeId)));

@@ -2,7 +2,8 @@ import type { WebClient } from "@slack/web-api";
 import { prisma } from "../db/client";
 import { programEndsAt } from "../lib/time";
 import { parseTopics, sharedTopics } from "../lib/topics";
-import { designatedMentees, designatedMentors, getCohort, roleLockFor } from "../services/cohort.service";
+import { designatedMentees, designatedMentors, designatedRoleIn, getCohort, type Cohort } from "../services/cohort.service";
+import { getMembership, upsertMembership } from "../services/membership.service";
 import { createMatch, findActiveMenteeMatchInCohort, findActivePair } from "../services/match.service";
 import { upsertFromSlack } from "../services/profile.service";
 import { launchMatch } from "./launchMatch";
@@ -41,6 +42,25 @@ export async function validateManualMatch(client: WebClient, input: ManualMatchI
     return { field: "mentee", message: `This person is a designated Mentor in ${cohort.name}, so they can't be a mentee here.` };
   }
 
+  // Respect each person's chosen role and Active/Paused in *this* cohort. People with no
+  // membership here yet are fine: one is created with the role implied by this pairing.
+  const [mentorMembership, menteeMembership] = await Promise.all([
+    getMembership(cohort.id, input.mentorSlackId),
+    getMembership(cohort.id, input.menteeSlackId),
+  ]);
+  if (mentorMembership?.role === "MENTEE") {
+    return { field: "mentor", message: `This person signed up as a Mentee in ${cohort.name}, so they can't mentor here.` };
+  }
+  if (mentorMembership && !mentorMembership.isActive) {
+    return { field: "mentor", message: `This person has paused their participation in ${cohort.name}.` };
+  }
+  if (menteeMembership?.role === "MENTOR") {
+    return { field: "mentee", message: `This person signed up as a Mentor in ${cohort.name}, so they can't be a mentee here.` };
+  }
+  if (menteeMembership && !menteeMembership.isActive) {
+    return { field: "mentee", message: `This person has paused their participation in ${cohort.name}.` };
+  }
+
   const [mentor, mentee] = await Promise.all([
     prisma.userProfile.findUnique({ where: { workspaceId_slackUserId: { workspaceId: input.workspaceId, slackUserId: input.mentorSlackId } } }),
     prisma.userProfile.findUnique({ where: { workspaceId_slackUserId: { workspaceId: input.workspaceId, slackUserId: input.menteeSlackId } } }),
@@ -68,8 +88,8 @@ export async function createManualMatch(client: WebClient, input: ManualMatchInp
   const cohort = await getCohort(input.cohortId);
   if (!cohort) throw new Error(`Cohort ${input.cohortId} not found`);
 
-  const mentor = await ensureProfile(client, input.workspaceId, input.mentorSlackId, "MENTOR");
-  const mentee = await ensureProfile(client, input.workspaceId, input.menteeSlackId, "MENTEE");
+  const mentor = await ensureParticipant(client, cohort, input.mentorSlackId, "MENTOR");
+  const mentee = await ensureParticipant(client, cohort, input.menteeSlackId, "MENTEE");
 
   const match = await createMatch({
     workspaceId: input.workspaceId,
@@ -85,12 +105,16 @@ export async function createManualMatch(client: WebClient, input: ManualMatchInp
   return { match, ...result };
 }
 
-/** Get or create a profile. New profiles get the role implied by the manual pairing. */
-async function ensureProfile(client: WebClient, workspaceId: string, slackUserId: string, impliedRole: "MENTOR" | "MENTEE") {
-  const existing = await prisma.userProfile.findUnique({ where: { workspaceId_slackUserId: { workspaceId, slackUserId } } });
-  const profile = await upsertFromSlack(client, workspaceId, slackUserId);
-  if (existing) return profile;
-  // A cohort role lock takes precedence over the role implied by this pairing.
-  const lock = await roleLockFor(workspaceId, slackUserId);
-  return prisma.userProfile.update({ where: { id: profile.id }, data: { role: lock?.role ?? impliedRole } });
+/**
+ * Get or create the person's profile, and their membership in this cohort. A new membership
+ * gets the cohort's locked role if they're designated, otherwise the role implied by this
+ * pairing. Existing memberships are left as they are (validation already checked them).
+ */
+async function ensureParticipant(client: WebClient, cohort: Cohort, slackUserId: string, impliedRole: "MENTOR" | "MENTEE") {
+  const profile = await upsertFromSlack(client, cohort.workspaceId, slackUserId);
+  if (!(await getMembership(cohort.id, slackUserId))) {
+    const role = designatedRoleIn(cohort, slackUserId) ?? impliedRole;
+    await upsertMembership(cohort.workspaceId, cohort.id, slackUserId, { role, isActive: true });
+  }
+  return profile;
 }

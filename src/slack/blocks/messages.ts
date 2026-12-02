@@ -6,7 +6,8 @@ import { PROMPTS, type PromptKind } from "../../scheduler/prompts";
 import { slackDate } from "../../lib/time";
 import { formatTopics, parseTopics } from "../../lib/topics";
 import { IDS } from "../ids";
-import { context, divider, header, plain, programLengthText, quoted, section } from "./common";
+import { clip, context, divider, header, plain, programLengthText, quoted, section } from "./common";
+import { formatResources } from "../../lib/resources";
 
 type Message = { text: string; blocks: KnownBlock[] };
 
@@ -75,9 +76,10 @@ export function welcomeMessage(match: MatchWithPeople, opts: { demoPartnerName?:
 }
 
 export function noteCardMessage(
-  note: { authorSlackId: string; agendaTopics: string; takeaways: string; actionItems: string; createdAt: Date },
+  note: { authorSlackId: string; agendaTopics: string; takeaways: string; actionItems: string; resources?: string | null; createdAt: Date },
   matchId: string,
 ): Message {
+  const resources = formatResources(note.resources);
   return {
     text: `New session note from <@${note.authorSlackId}>`,
     blocks: [
@@ -90,6 +92,8 @@ export function noteCardMessage(
         ],
       },
       section(`*✅ Next action items*\n${quoted(note.actionItems)}`),
+      // Resources get their own easy-to-scan bullet list, so links and books are easy to find later.
+      ...(resources ? [section(clip(`*📚 Resources shared*\n${resources}`))] : []),
       context(`Logged ${slackDate(note.createdAt, "{date_short} at {time}")}`),
       noteButtons(matchId),
     ],
@@ -114,7 +118,7 @@ export function checkinMessage(match: MatchWithPeople, kind: Exclude<PromptKind,
         type: "actions",
         elements: [
           { type: "button", action_id: IDS.actions.renew, value: match.id, style: "primary", text: plain("🔁 Renew for another cycle") },
-          { type: "button", action_id: IDS.actions.wrapUp, value: match.id, text: plain("🎓 Wrap up") },
+          { type: "button", action_id: IDS.actions.wrapUp, value: match.id, text: plain("🏁 Wrap up & give feedback") },
           { type: "button", action_id: IDS.actions.logNote, value: match.id, text: plain("📝 Log Session Note") },
         ],
       },
@@ -149,15 +153,85 @@ export function renewedMessage(match: MatchWithPeople, bySlackId: string): Messa
   };
 }
 
-export function completedMessage(bySlackId?: string): Message {
-  const who = bySlackId ? `<@${bySlackId}> wrapped up this mentorship.` : "This mentorship cycle has ended.";
+/**
+ * Posted when a match ends: by a partner wrapping up, automatically at endsAt, or by an admin.
+ * Always invites both partners to share feedback (the button works on completed matches).
+ */
+export function completedMessage(opts: { matchId: string; bySlackId?: string; closedByAdmin?: boolean }): Message {
+  const who = opts.closedByAdmin
+    ? "The program team closed this mentorship."
+    : opts.bySlackId
+      ? `<@${opts.bySlackId}> wrapped up this mentorship.`
+      : "This mentorship cycle has ended.";
   return {
     text: "Mentorship complete",
     blocks: [
       section(`🎓 ${who} Thank you both for investing in each other's growth! 💛`),
-      context("Your notes stay available, and you'll both be eligible for new matches in the next round."),
+      section(
+        "*🏁 Take a minute to wrap up:* rate the experience, leave your partner some kudos, and share private feedback with the program team.",
+      ),
+      {
+        type: "actions",
+        elements: [
+          { type: "button", action_id: IDS.actions.wrapUp, value: opts.matchId, style: "primary", text: plain("🏁 Share Feedback") },
+          { type: "button", action_id: IDS.actions.viewNotes, value: opts.matchId, text: plain("📚 View Past Notes") },
+        ],
+      },
+      context("Your notes stay available. You'll be eligible for new matches next round unless you pause."),
     ],
   };
+}
+
+/** The optional "shared" tier of wrap-up feedback: a warm appreciation card in the group DM. */
+export function kudosMessage(fromSlackId: string, to: { slackUserId: string; displayName: string; isDemo: boolean }, note: string): Message {
+  return {
+    text: `💛 Kudos from <@${fromSlackId}>`,
+    blocks: [
+      section(`💛 *Kudos from <@${fromSlackId}> to ${mention(to)}*`),
+      section(quoted(note)),
+      context("Shared as part of wrapping up this mentorship cycle."),
+    ],
+  };
+}
+
+/**
+ * DM to admins when someone leaves a cohort channel while in an active match there.
+ * Each match gets its own actions block (block_id `left:<matchId>`) so closing one
+ * leaves the others clickable.
+ */
+export function memberLeftAdminMessage(
+  leaverSlackId: string,
+  cohort: { id: string; name: string; channelId: string },
+  matches: MatchWithPeople[],
+): Message {
+  const blocks: KnownBlock[] = [
+    section(
+      `👋 <@${leaverSlackId}> left <#${cohort.channelId}> (*${cohort.name}*) and still has ${matches.length} active mentorship${matches.length === 1 ? "" : "s"} there. ` +
+        "Their participation in this cohort has been paused.",
+    ),
+  ];
+  for (const m of matches) {
+    blocks.push(section(`🧭 ${mention(m.mentor)} → 🌱 ${mention(m.mentee)} · ends ${slackDate(m.endsAt)}`), {
+      type: "actions",
+      block_id: `left:${m.id}`,
+      elements: [
+        {
+          type: "button",
+          action_id: IDS.actions.adminCloseMatch,
+          value: m.id,
+          text: plain("🏁 Close match"),
+          confirm: {
+            title: plain("Close this mentorship?"),
+            text: { type: "mrkdwn", text: "Both partners are told in their group DM and invited to share feedback." },
+            confirm: plain("Close it"),
+            deny: plain("Cancel"),
+          },
+        },
+        { type: "button", action_id: IDS.actions.createManualMatch, value: cohort.id, text: plain("🤝 Reassign (Create Manual Match)") },
+      ],
+    });
+  }
+  return { text: `${leaverSlackId} left ${cohort.name} with active mentorships`, blocks };
 }
 
 export function matchSummaryBlocks(summary: MatchRunSummary): KnownBlock[] {
@@ -209,7 +283,7 @@ export function cohortWelcomeMessage(cohort: Cohort): Message {
     : "I'll pair mentees with mentors *in this channel* who share their interests";
   const preassigned = hasDesignations(cohort);
   const buttons: ActionsBlockElement[] = [
-    { type: "button", action_id: IDS.actions.editProfile, style: "primary", text: plain("🚀 Set Up My Profile") },
+    { type: "button", action_id: IDS.actions.editProfile, value: cohort.id, style: "primary", text: plain("🚀 Set Up My Profile") },
   ];
   if (manual) {
     buttons.push({ type: "button", action_id: IDS.actions.createManualMatch, value: cohort.id, text: plain("🤝 Create Manual Match") });

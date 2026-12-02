@@ -1,6 +1,7 @@
 import type { KnownBlock, View } from "@slack/types";
 import type { NoteWithMatch } from "../../services/notes.service";
 import { slackDate } from "../../lib/time";
+import { formatResources } from "../../lib/resources";
 import { IDS } from "../ids";
 import { clip, context, divider, plain, section } from "./common";
 
@@ -15,7 +16,7 @@ export function buildPastNotesModal(notes: NoteWithMatch[], viewerSlackId: strin
   for (const n of notes) {
     const partner = n.match.mentor.slackUserId === viewerSlackId ? n.match.mentee : n.match.mentor;
     const body =
-      line("🗣", "Topics Discussed", n.agendaTopics) + line("🌱", "What helped", n.takeaways) + line("✅", "Next actions", n.actionItems);
+      line("🗣", "Topics Discussed", n.agendaTopics) + line("🌱", "What helped", n.takeaways) + line("✅", "Next actions", n.actionItems) + line("📚", "Resources", formatResources(n.resources));
     blocks.push(
       section(clip(body || "_Empty note_")),
       context(

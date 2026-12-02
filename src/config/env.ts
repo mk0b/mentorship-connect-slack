@@ -10,7 +10,10 @@ const schema = z.object({
     .regex(/^(xoxe\.)?xapp-/, "SLACK_APP_TOKEN must be an app-level token (xapp-… or xoxe.xapp-…)"),
   DATABASE_URL: z.string().default("file:./prisma/dev.db"),
   TZ: z.string().default("America/New_York"),
-  CRON_SCHEDULE: z.string().default("0 9 * * *"),
+  // Scheduler tick (node-cron). Hourly so check-ins can land in each pair's local daytime.
+  SCHEDULER_CRON: z.string().default("0 * * * *"),
+  // On match day, auto-matching runs at the first tick at or after this hour (server TZ).
+  MATCH_HOUR: z.coerce.number().int().min(0).max(23).default(10),
   ADMIN_SLACK_USER_IDS: z
     .string()
     .default("")
@@ -32,5 +35,10 @@ export function env(): Env {
     throw new Error(`Invalid environment configuration (see .env.example):\n${issues}`);
   }
   cached = parsed.data;
+  if (process.env.CRON_SCHEDULE) {
+    console.warn(
+      `CRON_SCHEDULE is no longer used (the scheduler now ticks hourly for timezone-aware delivery). Remove it from .env; set SCHEDULER_CRON / MATCH_HOUR instead if needed.`,
+    );
+  }
   return cached;
 }

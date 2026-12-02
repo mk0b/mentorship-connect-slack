@@ -35,9 +35,11 @@ Workspace owners and admins automatically see the **Admin** section. To force ad
 4. **📚 View Past Notes** (or `/mentor-notes view`) shows the history.
 5. Test check-ins by simulating time passing:
    ```bash
-   npm run tick -- --as-of=2027-01-01   # one scheduler pass "as of" that date, then exit
+   npm run tick -- --as-of=2027-01-01        # one scheduler pass "as of" 10:00 that day, then exit
+   npm run tick -- --as-of=2027-01-01T14:00  # …or at a specific time
    ```
-   You can also @-mention the bot with `tick` or `tick 2027-01-01` while the app runs (admins only).
+   You can also @-mention the bot with `tick`, `tick 2027-01-01` or `tick 2027-01-01T14:00` while the app runs (admins only).
+   Prompts only go out during each pair's local daytime (10:00–17:00), so pick a daytime hour when testing.
 6. Start over at any time with `npm run seed:reset`. This deletes all matches and notes and re-seeds the demo profiles.
 
 To see a real 3-way group DM, invite a second account to the sandbox and set it up as a mentor.
@@ -50,7 +52,7 @@ To see a real 3-way group DM, invite a second account to the sandbox and set it 
 - The bot posts a welcome card with **Set Up My Profile** and **Configure Cohort (Admin)** buttons.
 - Admins can set the cohort's name, duration (weeks or a fixed end date), matching mode, role pre-assignment and active status.
 - Cohort matching only pairs people who are **currently in the channel**. Someone who isn't in any cohort channel is never matched.
-- Profiles are shared across the workspace, so one profile works for every program.
+- Profiles (topics, bio, max mentees) are shared across the workspace, but your **role and Active/Paused are per cohort**. You can be a locked Mentee in an internship cohort and choose Mentor, Mentee or Both in an open one.
 - A mentee can have one active mentor per cohort.
 - A mentor's `maxMentees` limit is shared across all cohorts.
 - People who've been matched once are never auto-matched again, in any cohort.
@@ -72,7 +74,7 @@ To see a real 3-way group DM, invite a second account to the sandbox and set it 
 3. Run `npm run seed -- --cohort=C0123ABCD`. Priya, Elena and Sam become demo members of that cohort, since seeded users can't really join channels.
 4. Click **⚡ Match Cohort Now** from Home.
 
-> Newer features need extra scopes and events: cohorts need `channels:read`, `groups:read` and the `member_joined_channel` event, and group DM topic headers need `mpim:write.topic` and `im:write.topic`. If you created the app from an older `manifest.json`, paste the new one into **App Manifest** in your app settings and click **Reinstall to Workspace**.
+> Newer features need extra scopes and events: cohorts need `channels:read`, `groups:read` and the `member_joined_channel` / `member_left_channel` events, and group DM topic headers need `mpim:write.topic` and `im:write.topic`. If you created the app from an older `manifest.json`, paste the new one into **App Manifest** in your app settings and click **Reinstall to Workspace**.
 
 ## Scripts
 
@@ -80,7 +82,7 @@ To see a real 3-way group DM, invite a second account to the sandbox and set it 
 | --- | --- |
 | `npm run dev` | Run with hot reload (`tsx watch`) |
 | `npm start` | Run once, without watching |
-| `npm run tick -- [--as-of=YYYY-MM-DD]` | Run one scheduler pass and exit |
+| `npm run tick -- [--as-of=YYYY-MM-DD[THH:MM]]` | Run one scheduler pass and exit (bare date = 10:00) |
 | `npm test` | Unit tests (matching engine, cycle and check-in math) |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run seed` / `seed:reset` | Seed demo profiles / also wipe matches |
@@ -93,10 +95,11 @@ To see a real 3-way group DM, invite a second account to the sandbox and set it 
   - Eligible mentees are active users with role MENTEE or BOTH who don't currently have a mentor.
   - They're paired greedily, highest topic overlap first, with mentors who have open capacity.
   - People who have matched before are never re-paired, and every pair needs at least 1 shared topic.
-- **Scheduler** (`src/scheduler`) runs daily at `CRON_SCHEDULE` in `TZ`.
-  - On the org's match day, it runs matching and DMs the results to admins.
+- **Scheduler** (`src/scheduler`) ticks hourly (`SCHEDULER_CRON`) in `TZ`.
+  - On the org's match day, from `MATCH_HOUR`, it runs matching and DMs the results to admins.
+  - It only messages a pair during their local daytime (10:00–17:00 for both, or the mentee's if they're 7+ hours apart), using timezones cached from Slack.
   - It sends any due check-ins. For an 8-week cycle with check-ins every 2 weeks: wk1 kickoff · wk3 check-in · wk5 midpoint · wk7 check-in · wk8 wrap-up, with *Renew* / *Wrap up* buttons.
-  - Matches that pass their end date are marked COMPLETED.
+  - Matches that pass their end date are marked COMPLETED, and both partners are invited to wrap up with a rating, kudos and private feedback.
   - The `CheckinLog` table makes this idempotent: restarts and repeated ticks never double-post.
 - **Layers:** `slack/listeners` → `services` / `matching` → `db`. Block Kit builders in `slack/blocks` are pure functions.
 

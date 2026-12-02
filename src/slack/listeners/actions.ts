@@ -7,7 +7,9 @@ import { postToMatch } from "../../services/delivery.service";
 import { completeMatch, countActiveMatchesInCohort, getMatch, isParticipant, renewMatch } from "../../services/match.service";
 import { buildGoalModal } from "../blocks/goalModal";
 import { listNotes } from "../../services/notes.service";
-import { upsertFromSlack } from "../../services/profile.service";
+import { getProfile, upsertFromSlack } from "../../services/profile.service";
+import { getFeedback } from "../../services/feedback.service";
+import { buildWrapUpModal } from "../blocks/wrapUpModal";
 import { buildSettingsModal, parseCohortModalMeta, parseDurationType } from "../blocks/cohortModal";
 import { log } from "../../lib/log";
 import { buildManualMatchModal } from "../blocks/manualMatchModal";
@@ -39,6 +41,15 @@ async function retireButtons(client: WebClient, body: ButtonBody, status: string
   await client.chat.update({ channel: body.channel.id, ts: body.message.ts, text: body.message.text ?? status, blocks });
 }
 
+/** Replace just one actions block (by block_id) with a status line; other buttons stay clickable. */
+async function retireBlock(client: WebClient, body: ButtonBody, blockId: string, status: string) {
+  if (!body.message || !body.channel) return;
+  const blocks = ((body.message.blocks ?? []) as KnownBlock[]).map(
+    (b): KnownBlock => ("block_id" in b && b.block_id === blockId ? { type: "context", elements: [{ type: "mrkdwn", text: status }] } : b),
+  );
+  await client.chat.update({ channel: body.channel.id, ts: body.message.ts, text: body.message.text ?? status, blocks });
+}
+
 /** Ephemeral notice when the click came from a channel/DM; Home tab clicks have no channel. */
 async function tell(client: WebClient, body: ButtonBody, text: string) {
   if (body.channel) await client.chat.postEphemeral({ channel: body.channel.id, user: body.user.id, text });
@@ -52,9 +63,10 @@ async function isAdmin(client: WebClient, workspaceId: string, slackUserId: stri
 }
 
 export function registerActions(app: App) {
-  app.action<ButtonBody>(IDS.actions.editProfile, async ({ ack, body, client, context }) => {
+  // value: the cohort id when clicked on a cohort's channel card (listed first), else unset.
+  app.action<ButtonBody>(IDS.actions.editProfile, async ({ ack, body, action, client, context }) => {
     await ack();
-    await openProfileModal(client, body.trigger_id, teamIdOf(context, body), body.user.id);
+    await openProfileModal(client, body.trigger_id, teamIdOf(context, body), body.user.id, action.value || undefined);
   });
 
   // value: cohortId. Clickable from App Home, the cohort's channel card,
@@ -148,11 +160,12 @@ export function registerActions(app: App) {
     }
   });
 
-  app.action<ButtonBody>(IDS.actions.logNote, async ({ ack, body, action, client }) => {
+  app.action<ButtonBody>(IDS.actions.logNote, async ({ ack, body, action, client, context }) => {
     await ack();
     const match = await loadOwnMatch(body, action);
     if (!match || match.status !== "ACTIVE") return notAllowed(client, body);
-    await client.views.open({ trigger_id: body.trigger_id, view: buildNoteModal([match], body.user.id) });
+    const author = await getProfile(teamIdOf(context, body), body.user.id);
+    await client.views.open({ trigger_id: body.trigger_id, view: buildNoteModal([match], body.user.id, author?.defaultResources) });
   });
 
   app.action<ButtonBody>(IDS.actions.viewNotes, async ({ ack, body, action, client }) => {
@@ -172,12 +185,30 @@ export function registerActions(app: App) {
     await postToMatch(client, renewed, renewedMessage(renewed, body.user.id));
   });
 
+  // 🏁 Complete / Wrap Up Cycle (App Home), "Wrap up & give feedback" (final-week check-in),
+  // and "Share Feedback" (completion message). All open the same wrap-up + feedback modal.
+  // The match only closes when the modal is submitted.
   app.action<ButtonBody>(IDS.actions.wrapUp, async ({ ack, body, action, client }) => {
     await ack();
     const match = await loadOwnMatch(body, action);
-    if (!match || match.status !== "ACTIVE") return notAllowed(client, body);
-    await completeMatch(match.id);
-    await retireButtons(client, body, `🎓 Wrapped up by <@${body.user.id}>`);
-    await postToMatch(client, match, completedMessage(body.user.id));
+    if (!match || (match.status !== "ACTIVE" && match.status !== "COMPLETED")) return notAllowed(client, body);
+    const existing = await getFeedback(match.id, body.user.id);
+    await client.views.open({ trigger_id: body.trigger_id, view: buildWrapUpModal(match, body.user.id, existing) });
+  });
+
+  // Admin closes a match after a partner left the cohort channel (from the admin DM).
+  app.action<ButtonBody>(IDS.actions.adminCloseMatch, async ({ ack, body, action, client, context }) => {
+    await ack();
+    const workspaceId = teamIdOf(context, body);
+    if (!(await isAdmin(client, workspaceId, body.user.id))) return tell(client, body, "Only Mentorship Connect admins can close matches.");
+    const match = action.value ? await getMatch(action.value) : null;
+    const blockId = `left:${action.value}`;
+    if (!match || match.status !== "ACTIVE") {
+      await retireBlock(client, body, blockId, "ℹ️ This mentorship had already ended.");
+      return;
+    }
+    await completeMatch(match.id, { endedEarlyReason: "Closed by a program admin after a partner left the cohort channel" });
+    await retireBlock(client, body, blockId, `🏁 Closed by <@${body.user.id}>`);
+    await postToMatch(client, match, completedMessage({ matchId: match.id, closedByAdmin: true }));
   });
 }

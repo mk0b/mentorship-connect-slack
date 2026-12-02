@@ -6,6 +6,8 @@ export function createNote(input: {
   agendaTopics: string;
   takeaways: string;
   actionItems: string;
+  /** Links, videos, books — one per line (see lib/resources). */
+  resources?: string | null;
 }) {
   return prisma.sessionNote.create({ data: input });
 }

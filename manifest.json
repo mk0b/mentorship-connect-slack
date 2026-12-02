@@ -55,7 +55,8 @@
       "bot_events": [
         "app_home_opened",
         "app_mention",
-        "member_joined_channel"
+        "member_joined_channel",
+        "member_left_channel"
       ]
     },
     "interactivity": {

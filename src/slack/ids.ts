@@ -9,7 +9,8 @@ export const IDS = {
     setGoal: "match_set_goal", // value: matchId
     viewNotes: "match_view_notes",
     renew: "match_renew",
-    wrapUp: "match_wrap_up",
+    wrapUp: "match_wrap_up", // value: matchId. Opens the wrap-up + feedback modal (active or completed matches)
+    adminCloseMatch: "admin_close_match", // value: matchId. From the "member left the channel" admin DM
   },
   views: {
     profile: "profile_modal",
@@ -19,6 +20,7 @@ export const IDS = {
     cohort: "cohort_modal",
     manualMatch: "manual_match_modal",
     goal: "goal_modal",
+    wrapUp: "wrap_up_modal",
     cohortSaved: "cohort_saved_modal",
   },
   profile: {
@@ -27,12 +29,15 @@ export const IDS = {
     bio: "bio",
     maxMentees: "max_mentees",
     status: "status",
+    defaultResources: "default_resources",
   },
   note: {
     match: "note_match",
     agenda: "note_agenda",
     takeaways: "note_takeaways",
     actions: "note_actions",
+    resources: "note_resources",
+    attachDefaults: "note_attach_defaults",
   },
   cohort: {
     name: "cohort_name",
@@ -45,6 +50,13 @@ export const IDS = {
     endDate: "cohort_end_date",
     applyEnd: "cohort_apply_end_date",
   },
+  wrap: {
+    rating: "wrap_rating",
+    kudos: "wrap_kudos",
+    privateFeedback: "wrap_private_feedback",
+    earlyReason: "wrap_early_reason",
+    pause: "wrap_pause",
+  },
   goal: {
     text: "goal_text",
   },
@@ -55,3 +67,7 @@ export const IDS = {
     note: "manual_note",
   },
 } as const;
+
+/** The profile modal has one role and one status input per cohort: "role:<cohortId>", "status:<cohortId>". */
+export const roleBlockId = (cohortId: string) => `${IDS.profile.role}:${cohortId}`;
+export const statusBlockId = (cohortId: string) => `${IDS.profile.status}:${cohortId}`;

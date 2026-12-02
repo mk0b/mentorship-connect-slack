@@ -5,9 +5,11 @@
 
 ## Project quick reference
 - Slack-native mentorship app: Node + TypeScript + `@slack/bolt` (Socket Mode), Prisma 7 + SQLite (`prisma.config.ts`, better-sqlite3 adapter), `node-cron`. The project uses ES modules and runs TypeScript through `tsx`; there is no build step.
-- Every program is a channel `Cohort`: `Match.cohortId` is required and there is no workspace-wide pool. See PRODUCT_NOTES.md.
+- Every program is a channel `Cohort`: `Match.cohortId` is required and there is no workspace-wide pool. Role and Active/Paused are **per cohort** (`CohortMembership`); `UserProfile` holds only shared fields. See PRODUCT_NOTES.md.
 - Layering: `src/slack/listeners` → `src/services` / `src/matching` → `src/db`. Block Kit builders in `src/slack/blocks` are pure functions, and so is the matching engine (`src/matching/engine.ts`).
 - Verify changes with `npm run typecheck` and `npm test`.
+- The scheduler ticks hourly and only messages a pair during their local daytime (10:00–17:00; see `canDeliverToPair` in `src/lib/time.ts`). When testing with `npm run tick -- --as-of=…`, use a daytime hour. A bare date defaults to 10:00.
+- Private wrap-up feedback (`CycleFeedback.privateAdminFeedback`) and `Match.endedEarlyReason` are admin-only: never post them to Slack.
 - Schema changes: edit `prisma/schema.prisma`, then run `npm run db:migrate`. That script also runs `prisma generate`, which `migrate dev` no longer does in Prisma 7.
 - Prisma emits `DEFAULT []` (unquoted) for `Json @default("[]")` columns on SQLite. When a migration rebuilds a table, existing rows get `''` instead of `[]`. After any migration that adds a Json column to a table with data, add a follow-up `UPDATE … SET col = '[]' WHERE col = ''` migration (see `*_fix_empty_json_defaults`).
 - `prisma migrate dev` refuses data-loss changes when run non-interactively, as it is from Claude Code. Instead:

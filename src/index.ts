@@ -19,10 +19,12 @@ app.error(async (error) => {
   app.logger.error("Unhandled listener error", error);
 });
 
-// `npm run tick` or `npm run tick -- --as-of=2027-01-15`: one scheduler pass, then exit.
+// `npm run tick` or `npm run tick -- --as-of=2027-01-15[T14:00]`: one scheduler pass, then exit.
+// A bare date means 10:00 server time, inside the daytime delivery window.
 const asOfArg = process.argv.find((a) => a.startsWith("--as-of="));
 if (process.argv.includes("--tick-now") || asOfArg) {
-  const now = asOfArg ? new Date(`${asOfArg.split("=")[1]}T09:00:00`) : new Date();
+  const asOf = asOfArg?.split("=")[1];
+  const now = asOf ? new Date(asOf.includes("T") ? asOf : `${asOf}T10:00:00`) : new Date();
   await runTick(app.client, now);
   await prisma.$disconnect();
   process.exit(0);

@@ -2,52 +2,82 @@ import type { App } from "@slack/bolt";
 import { isKnownTopic } from "../../config/topics";
 import type { Role } from "../../generated/prisma/client";
 import { postToMatch } from "../../services/delivery.service";
-import { getMatch, isParticipant, moveActiveMatchEnds, setMainGoal } from "../../services/match.service";
+import { completeMatch, getMatch, isParticipant, moveActiveMatchEnds, setMainGoal } from "../../services/match.service";
 import { endOfLocalDay } from "../../lib/time";
 import { APPLY_END_VALUE, buildSettingsSavedView, DURATION, parseCohortModalMeta, parseDurationType } from "../blocks/cohortModal";
 import { createNote } from "../../services/notes.service";
 import { createManualMatch, validateManualMatch } from "../../matching/manualMatch";
-import { applyRoleLocks, getCohort, roleLockFor, updateCohort } from "../../services/cohort.service";
+import { designatedRoleIn, getCohort, updateCohort } from "../../services/cohort.service";
+import { syncDesignatedMemberships, upsertMembership } from "../../services/membership.service";
+import type { ProfileModalMeta } from "../blocks/profileModal";
 import { getProfile, updateProfile } from "../../services/profile.service";
-import { endDateChangedMessage, goalUpdatedMessage, noteCardMessage } from "../blocks/messages";
+import { completedMessage, endDateChangedMessage, goalUpdatedMessage, kudosMessage, noteCardMessage } from "../blocks/messages";
+import { isEndingEarly, PAUSE_VALUE } from "../blocks/wrapUpModal";
+import { upsertFeedback } from "../../services/feedback.service";
+import { prisma } from "../../db/client";
 import { refreshCohortCard } from "../cohortCard";
 import { parseStringArray } from "../../lib/topics";
-import type { NoteModalMeta } from "../blocks/noteModal";
-import { IDS } from "../ids";
+import { ATTACH_DEFAULTS_VALUE, type NoteModalMeta } from "../blocks/noteModal";
+import { mergeResources } from "../../lib/resources";
+import { IDS, roleBlockId, statusBlockId } from "../ids";
 import { publishHome } from "../publishHome";
 import { teamIdOf } from "./util";
 
 const ROLES: Role[] = ["MENTOR", "MENTEE", "BOTH"];
 
 export function registerViews(app: App) {
+  // Set Up My Profile: shared fields go on UserProfile; role + Active/Paused go on the
+  // membership for each cohort shown in the modal (private_metadata lists them).
   app.view(IDS.views.profile, async ({ ack, view, body, client, context }) => {
     const P = IDS.profile;
     const v = view.state.values;
     const workspaceId = teamIdOf(context, body);
-    // A cohort pre-assignment overrides whatever role was (or wasn't) submitted.
-    const [lock, existing] = await Promise.all([roleLockFor(workspaceId, body.user.id), getProfile(workspaceId, body.user.id)]);
-    const role = lock?.role ?? (v[P.role]?.[P.role]?.selected_option?.value as Role | undefined);
+    const slackUserId = body.user.id;
+    const meta = JSON.parse(view.private_metadata || "{}") as Partial<ProfileModalMeta>;
+
+    const existing = await getProfile(workspaceId, slackUserId);
     const topics = (v[P.topics]?.[P.topics]?.selected_options ?? []).map((o) => o.value).filter(isKnownTopic);
     const bio = (v[P.bio]?.[P.bio]?.value ?? "").trim();
-    const maxMenteesInput = v[P.maxMentees]?.[P.maxMentees]?.value; // hidden for locked mentees
+    const defaultResources = mergeResources(v[P.defaultResources]?.[P.defaultResources]?.value) || null; // tidy: one per line, no dupes
+    const maxMenteesInput = v[P.maxMentees]?.[P.maxMentees]?.value; // hidden if locked as Mentee everywhere
     const maxMentees = maxMenteesInput == null ? (existing?.maxMentees ?? 1) : Number(maxMenteesInput);
-    const isActive = v[P.status]?.[P.status]?.selected_option?.value !== "paused";
 
     const errors: Record<string, string> = {};
-    if (!role || !ROLES.includes(role)) errors[P.role] = "Pick a role.";
     if (topics.length === 0) errors[P.topics] = "Pick at least one topic so we can find a good match.";
     if (!Number.isInteger(maxMentees) || maxMentees < 1 || maxMentees > 5) errors[P.maxMentees] = "Enter a number from 1 to 5.";
+
+    // Per-cohort choices. Locks are re-checked against the cohort's current designations
+    // here, so a stale or tampered form can't pick a role the program team locked.
+    const updates: { cohortId: string; role: Role; isActive: boolean }[] = [];
+    for (const cohortId of meta.cohortIds ?? []) {
+      const cohort = await getCohort(cohortId);
+      if (!cohort || !cohort.isActive || cohort.workspaceId !== workspaceId) continue;
+      const locked = designatedRoleIn(cohort, slackUserId);
+      if (locked) {
+        updates.push({ cohortId, role: locked, isActive: true });
+        continue;
+      }
+      const role = v[roleBlockId(cohortId)]?.[P.role]?.selected_option?.value as Role | undefined;
+      if (!role || !ROLES.includes(role)) {
+        if (v[roleBlockId(cohortId)]) errors[roleBlockId(cohortId)] = `Pick your role in ${cohort.name}.`;
+        continue; // the input wasn't in this form (e.g. the cohort was locked when it opened)
+      }
+      const isActive = v[statusBlockId(cohortId)]?.[P.status]?.selected_option?.value !== "paused";
+      updates.push({ cohortId, role, isActive });
+    }
+
     if (Object.keys(errors).length) {
       await ack({ response_action: "errors", errors });
       return;
     }
     await ack();
 
-    await updateProfile(workspaceId, body.user.id, { role: role!, topics, bio, maxMentees, isActive });
-    await publishHome(client, workspaceId, body.user.id);
+    await updateProfile(workspaceId, slackUserId, { topics, bio, maxMentees, defaultResources });
+    for (const u of updates) await upsertMembership(workspaceId, u.cohortId, slackUserId, { role: u.role, isActive: u.isActive });
+    await publishHome(client, workspaceId, slackUserId);
   });
 
-  app.view(IDS.views.note, async ({ ack, view, body, client }) => {
+  app.view(IDS.views.note, async ({ ack, view, body, client, context }) => {
     const N = IDS.note;
     const v = view.state.values;
     const meta = JSON.parse(view.private_metadata || "{}") as NoteModalMeta;
@@ -55,8 +85,12 @@ export function registerViews(app: App) {
     const agendaTopics = (v[N.agenda]?.[N.agenda]?.value ?? "").trim();
     const takeaways = (v[N.takeaways]?.[N.takeaways]?.value ?? "").trim();
     const actionItems = (v[N.actions]?.[N.actions]?.value ?? "").trim();
+    // Typed resources, plus the author's saved toolkit if they ticked "Attach my saved resources".
+    const attachSaved = (v[N.attachDefaults]?.[N.attachDefaults]?.selected_options ?? []).some((o) => o.value === ATTACH_DEFAULTS_VALUE);
+    const saved = attachSaved ? (await getProfile(teamIdOf(context, body), body.user.id))?.defaultResources : null;
+    const resources = mergeResources(v[N.resources]?.[N.resources]?.value, saved) || null;
 
-    if (!agendaTopics && !takeaways && !actionItems) {
+    if (!agendaTopics && !takeaways && !actionItems && !resources) {
       await ack({ response_action: "errors", errors: { [N.agenda]: "Fill in at least one section before saving." } });
       return;
     }
@@ -70,8 +104,63 @@ export function registerViews(app: App) {
     }
     await ack();
 
-    const note = await createNote({ matchId: match.id, authorSlackId: body.user.id, agendaTopics, takeaways, actionItems });
+    const note = await createNote({ matchId: match.id, authorSlackId: body.user.id, agendaTopics, takeaways, actionItems, resources });
     await postToMatch(client, match, noteCardMessage(note, match.id));
+  });
+}
+
+/**
+ * Wrap-up + two-tier feedback. If the match is still ACTIVE, submitting completes it (with
+ * an admin-only early-exit reason when it ends before endsAt). Either way the feedback is
+ * upserted. The shared note is posted as kudos in the group DM; the private feedback is
+ * stored for admins only; and the author can pause themselves in this cohort for next round.
+ */
+export function registerWrapUpView(app: App) {
+  app.view(IDS.views.wrapUp, async ({ ack, view, body, client, context }) => {
+    const W = IDS.wrap;
+    const v = view.state.values;
+    const slackUserId = body.user.id;
+    const rating = Number(v[W.rating]?.[W.rating]?.selected_option?.value);
+    const kudos = (v[W.kudos]?.[W.kudos]?.value ?? "").trim() || null;
+    const privateFeedback = (v[W.privateFeedback]?.[W.privateFeedback]?.value ?? "").trim() || null;
+    const earlyReason = (v[W.earlyReason]?.[W.earlyReason]?.value ?? "").trim() || null;
+    const pause = (v[W.pause]?.[W.pause]?.selected_options ?? []).some((o) => o.value === PAUSE_VALUE);
+
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      await ack({ response_action: "errors", errors: { [W.rating]: "Pick a rating from 1 to 5." } });
+      return;
+    }
+    const match = await getMatch(view.private_metadata);
+    if (!match || !isParticipant(match, slackUserId) || (match.status !== "ACTIVE" && match.status !== "COMPLETED")) {
+      await ack({ response_action: "errors", errors: { [W.rating]: "This mentorship is no longer available." } });
+      return;
+    }
+    await ack();
+
+    const workspaceId = teamIdOf(context, body);
+    const wasActive = match.status === "ACTIVE";
+    if (wasActive) {
+      await completeMatch(match.id, { endedEarlyReason: isEndingEarly(match) ? earlyReason : null });
+    }
+    const iAmMentor = match.mentor.slackUserId === slackUserId;
+    await upsertFeedback({
+      matchId: match.id,
+      cohortId: match.cohortId,
+      authorSlackId: slackUserId,
+      authorRole: iAmMentor ? "MENTOR" : "MENTEE",
+      rating,
+      sharedPartnerNote: kudos,
+      privateAdminFeedback: privateFeedback, // admins only. Never posted anywhere.
+    });
+
+    if (wasActive) await postToMatch(client, match, completedMessage({ matchId: match.id, bySlackId: slackUserId }));
+    if (kudos) await postToMatch(client, match, kudosMessage(slackUserId, iAmMentor ? match.mentee : match.mentor, kudos));
+    if (pause) {
+      await prisma.cohortMembership.updateMany({ where: { cohortId: match.cohortId, slackUserId }, data: { isActive: false } });
+    }
+    for (const person of [match.mentor, match.mentee]) {
+      if (!person.isDemo) await publishHome(client, workspaceId, person.slackUserId).catch(() => undefined);
+    }
   });
 }
 
@@ -147,7 +236,7 @@ export function registerAdminViews(app: App) {
     for (const match of moved) {
       await postToMatch(client, match, endDateChangedMessage(cohort.name, match.endsAt)).catch(() => undefined);
     }
-    await applyRoleLocks(workspaceId, [...menteeIds, ...mentorIds]);
+    await syncDesignatedMemberships(client, cohort);
     await refreshCohortCard(client, cohort);
     await publishHome(client, workspaceId, body.user.id);
   });

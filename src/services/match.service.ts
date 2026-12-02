@@ -68,8 +68,20 @@ export function setCurrentWeek(matchId: string, currentWeek: number) {
   return prisma.match.update({ where: { id: matchId }, data: { currentWeek } });
 }
 
-export function completeMatch(matchId: string) {
-  return prisma.match.update({ where: { id: matchId }, data: { status: "COMPLETED" } });
+/** Close a match. `endedEarlyReason` (admins only) is recorded when it ends before endsAt. */
+export function completeMatch(matchId: string, opts: { endedEarlyReason?: string | null } = {}) {
+  return prisma.match.update({
+    where: { id: matchId },
+    data: { status: "COMPLETED", ...(opts.endedEarlyReason ? { endedEarlyReason: opts.endedEarlyReason } : {}) },
+  });
+}
+
+/** ACTIVE matches in a cohort where this person is mentor or mentee. */
+export function activeMatchesForUserInCohort(cohortId: string, slackUserId: string) {
+  return prisma.match.findMany({
+    where: { cohortId, status: "ACTIVE", OR: [{ mentor: { slackUserId } }, { mentee: { slackUserId } }] },
+    include: withPeople,
+  });
 }
 
 /** Extend the same match by another cycle. */

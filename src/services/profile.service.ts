@@ -1,8 +1,6 @@
 import type { WebClient } from "@slack/web-api";
 import { env } from "../config/env";
 import { prisma } from "../db/client";
-import type { Role } from "../generated/prisma/client";
-import { roleLockFor } from "./cohort.service";
 import { getOrCreateOrg } from "./orgConfig.service";
 
 export type Profile = NonNullable<Awaited<ReturnType<typeof getProfile>>>;
@@ -20,10 +18,12 @@ export async function upsertFromSlack(client: WebClient, workspaceId: string, sl
 
   let displayName = slackUserId;
   let slackAdmin = false;
+  let timezone: string | undefined;
   try {
     const { user } = await client.users.info({ user: slackUserId });
     displayName = user?.profile?.display_name || user?.real_name || user?.name || slackUserId;
     slackAdmin = Boolean(user?.is_admin || user?.is_owner || user?.is_primary_owner);
+    timezone = user?.tz || undefined; // cached for daytime delivery of automated prompts
   } catch {
     // users.info can fail transiently; keep whatever we have.
   }
@@ -32,23 +32,20 @@ export async function upsertFromSlack(client: WebClient, workspaceId: string, sl
   const existing = await getProfile(workspaceId, slackUserId);
   const isAdmin = Boolean(existing?.isAdmin || slackAdmin || envAdmin);
 
-  // Cohort role pre-assignment always wins over a self-selected role.
-  const lock = await roleLockFor(workspaceId, slackUserId);
-  const role = lock ? { role: lock.role } : {};
-
   return prisma.userProfile.upsert({
     where: { workspaceId_slackUserId: { workspaceId, slackUserId } },
-    create: { workspaceId, slackUserId, displayName, isAdmin, ...role },
-    update: { displayName, isAdmin, ...role },
+    create: { workspaceId, slackUserId, displayName, isAdmin, timezone },
+    update: { displayName, isAdmin, ...(timezone ? { timezone } : {}) }, // keep the last known tz if Slack didn't return one
   });
 }
 
+/** Shared profile fields. Role and Active/Paused are per cohort (membership.service). */
 export interface ProfileUpdate {
-  role: Role;
   topics: string[];
   bio: string;
   maxMentees: number;
-  isActive: boolean;
+  /** Mentor toolkit: go-to resources, one per line (null clears it). */
+  defaultResources: string | null;
 }
 
 export function updateProfile(workspaceId: string, slackUserId: string, data: ProfileUpdate) {
@@ -60,8 +57,4 @@ export function updateProfile(workspaceId: string, slackUserId: string, data: Pr
 
 export function listAdmins(workspaceId: string) {
   return prisma.userProfile.findMany({ where: { workspaceId, isAdmin: true, isDemo: false } });
-}
-
-export function countActiveProfiles(workspaceId: string) {
-  return prisma.userProfile.count({ where: { workspaceId, isActive: true } });
 }

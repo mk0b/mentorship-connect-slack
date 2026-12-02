@@ -29,6 +29,12 @@ enum MatchStatus {
   PAUSED
 }
 
+// Which side of a match someone was on (for feedback).
+enum MatchSide {
+  MENTOR
+  MENTEE
+}
+
 enum CheckinKind {
   KICKOFF
   CHECKIN
@@ -52,26 +58,50 @@ model OrgConfig {
 }
 
 model UserProfile {
+  id               String   @id @default(cuid())
+  workspaceId      String
+  slackUserId      String
+  displayName      String
+  // Shared across every cohort the person is in. Role and Active/Paused are per cohort
+  // (see CohortMembership).
+  topics           Json     @default("[]") // string[] of topic values from src/config/topics.ts
+  bio              String   @default("")
+  maxMentees       Int      @default(1) // total mentees at once, across all cohorts where they mentor
+  defaultResources String? // "mentor toolkit": go-to links, videos, books (one per line), attachable to session notes
+  timezone         String? // IANA tz from Slack users.info (e.g. "America/New_York"); used for daytime delivery
+  isAdmin          Boolean  @default(false)
+  isDemo           Boolean  @default(false) // seeded fake users; never DM'd
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  org           OrgConfig          @relation(fields: [workspaceId], references: [workspaceId])
+  mentorMatches Match[]            @relation("MentorMatches")
+  menteeMatches Match[]            @relation("MenteeMatches")
+  memberships   CohortMembership[]
+
+  @@unique([workspaceId, slackUserId])
+}
+
+// A person's participation in one cohort. Role and Active/Paused are per cohort, so someone
+// can be a locked Mentee in an internship cohort and freely choose Both in an open one.
+// Shared fields (topics, bio, maxMentees) stay on UserProfile.
+model CohortMembership {
   id          String   @id @default(cuid())
   workspaceId String
+  cohortId    String
   slackUserId String
-  displayName String
   role        Role     @default(MENTEE)
-  topics      Json     @default("[]") // string[] of topic values from src/config/topics.ts
-  bio         String   @default("")
-  maxMentees  Int      @default(1) // only meaningful for MENTOR/BOTH
-  isActive    Boolean  @default(true) // false = paused, excluded from matching
-  isAdmin     Boolean  @default(false)
-  isDemo      Boolean  @default(false) // seeded fake users; never DM'd
+  isActive    Boolean  @default(true) // false = paused in this cohort, excluded from its matching
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  org           OrgConfig @relation(fields: [workspaceId], references: [workspaceId])
-  mentorMatches Match[]   @relation("MentorMatches")
-  menteeMatches Match[]   @relation("MenteeMatches")
+  cohort  Cohort      @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  // Composite key: Slack user ids are only unique within a workspace (UserProfile's @@unique).
+  profile UserProfile @relation(fields: [workspaceId, slackUserId], references: [workspaceId, slackUserId], onDelete: Cascade)
 
-  @@unique([workspaceId, slackUserId])
-  @@index([workspaceId, isActive])
+  @@unique([cohortId, slackUserId])
+  @@index([workspaceId, slackUserId])
+  @@index([cohortId, isActive])
 }
 
 // A Slack channel the bot was invited to. Matching inside a cohort only pairs
@@ -95,8 +125,10 @@ model Cohort {
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
-  org     OrgConfig @relation(fields: [workspaceId], references: [workspaceId])
-  matches Match[]
+  org         OrgConfig          @relation(fields: [workspaceId], references: [workspaceId])
+  matches     Match[]
+  memberships CohortMembership[]
+  feedback    CycleFeedback[]
 
   @@index([workspaceId, isActive])
 }
@@ -118,14 +150,16 @@ model Match {
   mainGoal         String? // shared goal for the cycle, set by either partner
   mainGoalSetBy    String? // Slack user id of whoever last set the goal
   mainGoalSetAt    DateTime?
+  endedEarlyReason String? // set when a partner wraps up before endsAt (admins only)
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
-  org      OrgConfig     @relation(fields: [workspaceId], references: [workspaceId])
-  cohort   Cohort        @relation(fields: [cohortId], references: [id]) // cohorts are deactivated, never deleted
-  mentor   UserProfile   @relation("MentorMatches", fields: [mentorId], references: [id])
-  mentee   UserProfile   @relation("MenteeMatches", fields: [menteeId], references: [id])
+  org      OrgConfig       @relation(fields: [workspaceId], references: [workspaceId])
+  cohort   Cohort          @relation(fields: [cohortId], references: [id]) // cohorts are deactivated, never deleted
+  mentor   UserProfile     @relation("MentorMatches", fields: [mentorId], references: [id])
+  mentee   UserProfile     @relation("MenteeMatches", fields: [menteeId], references: [id])
   notes    SessionNote[]
+  feedback CycleFeedback[]
   checkins CheckinLog[]
 
   @@index([workspaceId, status])
@@ -142,6 +176,7 @@ model SessionNote {
   agendaTopics  String // "Topics Discussed"
   takeaways     String // "What Helped Me Learn/Grow"
   actionItems   String // "Next Action Items"
+  resources     String? // "Resources Shared": links, videos, books, one per line
   createdAt     DateTime @default(now())
 
   match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
@@ -160,4 +195,26 @@ model CheckinLog {
   match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
 
   @@unique([matchId, kind, week])
+}
+
+// End-of-cycle feedback, one per person per match. Two tiers: an optional note shared
+// with the partner (posted to their group DM) and optional private feedback that only
+// program admins can see (never shown to the partner).
+model CycleFeedback {
+  id                   String    @id @default(cuid())
+  matchId              String
+  cohortId             String
+  authorSlackId        String
+  authorRole           MatchSide
+  rating               Int // 1–5
+  sharedPartnerNote    String?
+  privateAdminFeedback String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  match  Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  cohort Cohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, authorSlackId])
+  @@index([cohortId, createdAt])
 }

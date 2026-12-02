@@ -2,7 +2,10 @@
  * Seeds demo coworker profiles so you can test matching solo.
  *   npm run seed                    → upsert demo profiles (safe to re-run)
  *   npm run seed -- --reset-matches → also delete ALL matches/notes in the workspace (fresh start)
- *   npm run seed -- --cohort=C0123ABCD → also make that channel a cohort, with Priya, Elena and Sam as demo members
+ *   npm run seed -- --cohort=C0123ABCD → also make that channel a cohort with all five demo users as members
+ *
+ * Each demo user's `role` / `isActive` below is their membership in the seeded cohort
+ * (roles are per cohort). Profiles only get the shared fields.
  */
 import "dotenv/config";
 import { WebClient } from "@slack/web-api";
@@ -65,8 +68,12 @@ const DEMO_USERS: {
   },
 ];
 
-/** Demo profiles that join the seeded cohort (they can't really be channel members). */
-const COHORT_DEMO_MEMBERS = ["UDEMO00PRIYA", "UDEMO02ELENA", "UDEMO03SAM"];
+/**
+ * Every demo profile joins the seeded cohort. They can't really be channel members, so
+ * they're listed in demoMemberIds. That covers a Mentor with capacity 2, someone who is
+ * Both, two Mentees, and a paused Mentor.
+ */
+const COHORT_DEMO_MEMBERS = DEMO_USERS.map((u) => u.slackUserId);
 
 function botClient(): WebClient | null {
   const token = process.env.SLACK_BOT_TOKEN;
@@ -92,7 +99,17 @@ async function seedCohort(workspaceId: string, channelId: string) {
     create: { workspaceId, channelId, name, demoMemberIds: COHORT_DEMO_MEMBERS },
     update: { demoMemberIds: COHORT_DEMO_MEMBERS, isActive: true }, // keeps admin-edited name/mode
   });
-  console.log(`\n🎓 Cohort "${cohort.name}" (${channelId}, ${cohort.matchingMode}) seeded with demo members: Priya, Elena, Sam.`);
+  // Per-cohort roles for the demo members.
+  for (const u of DEMO_USERS) {
+    const membership = { role: u.role, isActive: u.isActive };
+    await prisma.cohortMembership.upsert({
+      where: { cohortId_slackUserId: { cohortId: cohort.id, slackUserId: u.slackUserId } },
+      create: { workspaceId, cohortId: cohort.id, slackUserId: u.slackUserId, ...membership },
+      update: membership,
+    });
+  }
+  console.log(`\n🎓 Cohort "${cohort.name}" (${channelId}, ${cohort.matchingMode}) seeded with demo members:`);
+  for (const u of DEMO_USERS) console.log(`  ✓ ${u.displayName.padEnd(24)} ${u.role.padEnd(6)} ${u.isActive ? "active" : "paused"}`);
 }
 
 async function resolveWorkspaceId(): Promise<string> {
@@ -119,16 +136,17 @@ async function main() {
   }
 
   for (const u of DEMO_USERS) {
-    const data = { ...u, isDemo: true };
+    // Shared profile fields only; role/isActive become the demo cohort membership (seedCohort).
+    const data = { displayName: u.displayName, topics: u.topics, bio: u.bio, maxMentees: u.maxMentees, isDemo: true };
     await prisma.userProfile.upsert({
       where: { workspaceId_slackUserId: { workspaceId, slackUserId: u.slackUserId } },
-      create: { workspaceId, ...data },
+      create: { workspaceId, slackUserId: u.slackUserId, ...data },
       update: data,
     });
-    console.log(`  ✓ ${u.displayName.padEnd(24)} ${u.role.padEnd(6)} ${u.isActive ? "active" : "paused"}`);
+    console.log(`  ✓ ${u.displayName}`);
   }
   console.log(`\n🌱 Seeded ${DEMO_USERS.length} demo profiles into workspace ${workspaceId}.`);
-  console.log(`Tip: demo users only take part through a cohort (every program is a channel). Run with --cohort=<channel ID>, then set your own profile to MENTEE with "System design", "Career growth" and "Engineering leadership" to get matched with Priya.`);
+  console.log(`Tip: demo users only take part through a cohort (every program is a channel). Run with --cohort=<channel ID>, then choose Mentee for that cohort in your profile with "System design", "Career growth" and "Engineering leadership" to get matched with Priya.`);
 
   const cohortArg = process.argv.find((a) => a.startsWith("--cohort="))?.split("=")[1];
   if (cohortArg) {
