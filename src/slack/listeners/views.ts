@@ -2,13 +2,15 @@ import type { App } from "@slack/bolt";
 import { isKnownTopic } from "../../config/topics";
 import type { Role } from "../../generated/prisma/client";
 import { postToMatch } from "../../services/delivery.service";
-import { getMatch, isParticipant } from "../../services/match.service";
+import { getMatch, isParticipant, moveActiveMatchEnds, setMainGoal } from "../../services/match.service";
+import { endOfLocalDay } from "../../lib/time";
+import { APPLY_END_VALUE, buildSettingsSavedView, type SettingsTarget } from "../blocks/cohortModal";
 import { createNote } from "../../services/notes.service";
 import { createManualMatch, validateManualMatch } from "../../matching/manualMatch";
 import { applyRoleLocks, getCohort, roleLockFor, updateCohort } from "../../services/cohort.service";
 import { updateOrgSettings } from "../../services/orgConfig.service";
 import { getProfile, updateProfile } from "../../services/profile.service";
-import { noteCardMessage } from "../blocks/messages";
+import { endDateChangedMessage, goalUpdatedMessage, noteCardMessage } from "../blocks/messages";
 import { refreshCohortCard } from "../cohortCard";
 import { parseStringArray } from "../../lib/topics";
 import type { NoteModalMeta } from "../blocks/noteModal";
@@ -87,9 +89,15 @@ export function registerAdminViews(app: App) {
     const name = (v[C.name]?.[C.name]?.value ?? "").trim().replace(/^#/, "");
     const menteeIds = v[C.mentees]?.[C.mentees]?.selected_users ?? [];
     const mentorIds = v[C.mentors]?.[C.mentors]?.selected_users ?? [];
+    const useEndDate = v[C.endMode]?.[C.endMode]?.selected_option?.value === "date";
+    const pickedDate = v[C.endDate]?.[C.endDate]?.selected_date ?? null; // "YYYY-MM-DD"
+    const applyToActive = (v[C.applyEnd]?.[C.applyEnd]?.selected_options ?? []).some((o) => o.value === APPLY_END_VALUE);
+    const endDate = useEndDate && pickedDate ? endOfLocalDay(pickedDate) : null;
 
     const errors: Record<string, string> = {};
     if (!Number.isInteger(cycleWeeks) || cycleWeeks < 1 || cycleWeeks > 52) errors[C.cycleWeeks] = "Enter a number of weeks from 1 to 52.";
+    if (useEndDate && !pickedDate) errors[C.endDate] = "Pick an end date, or switch to “for a number of weeks”.";
+    else if (endDate && endDate.getTime() <= Date.now()) errors[C.endDate] = "The end date must be in the future.";
     if (!isGeneral && !name) errors[C.name] = "Give the cohort a name.";
     const inBoth = menteeIds.filter((id) => mentorIds.includes(id));
     if (inBoth.length) errors[C.mentors] = `${inBoth.map((id) => `<@${id}>`).join(", ")} can't be both a designated mentee and mentor.`;
@@ -104,31 +112,75 @@ export function registerAdminViews(app: App) {
       return;
     }
 
+    // Save first (fast DB writes), then swap the form for a "Saved" view with next actions,
+    // then do the slower Slack work (notices, card refresh, Home refresh) after acking.
+    let target: SettingsTarget;
+    let cohortId: string | null = null;
     if (isGeneral) {
-      await ack();
-      await updateOrgSettings(workspaceId, { cycleWeeks, matchingMode });
+      target = { kind: "general", org: await updateOrgSettings(workspaceId, { cycleWeeks, endDate, matchingMode }) };
     } else {
       const cohort = await getCohort(view.private_metadata);
       if (!cohort || cohort.workspaceId !== workspaceId) {
         await ack({ response_action: "errors", errors: { [C.name]: "This cohort no longer exists." } });
         return;
       }
-      await ack();
       const isActive = v[C.status]?.[C.status]?.selected_option?.value !== "inactive";
       // Keep seeded demo designations (they can't be shown in the user pickers).
       const keepDemo = (ids: unknown) => parseStringArray(ids).filter((id) => id.startsWith("UDEMO"));
-      const updated = await updateCohort(cohort.id, {
-        name,
-        cycleWeeks,
-        matchingMode,
-        isActive,
-        designatedMenteeIds: [...menteeIds, ...keepDemo(cohort.designatedMenteeIds)],
-        designatedMentorIds: [...mentorIds, ...keepDemo(cohort.designatedMentorIds)],
-      });
+      cohortId = cohort.id;
+      target = {
+        kind: "cohort",
+        cohort: await updateCohort(cohort.id, {
+          name,
+          cycleWeeks,
+          endDate,
+          matchingMode,
+          isActive,
+          designatedMenteeIds: [...menteeIds, ...keepDemo(cohort.designatedMenteeIds)],
+          designatedMentorIds: [...mentorIds, ...keepDemo(cohort.designatedMentorIds)],
+        }),
+      };
+    }
+
+    // Optionally move active matches in this program to the new end date.
+    const moved = endDate && applyToActive ? await moveActiveMatchEnds(workspaceId, cohortId, endDate) : [];
+    await ack({ response_action: "update", view: buildSettingsSavedView(target, { movedMatches: moved.length }) });
+
+    const programName = target.kind === "cohort" ? target.cohort.name : "General Pool";
+    for (const match of moved) {
+      await postToMatch(client, match, endDateChangedMessage(programName, match.endsAt)).catch(() => undefined);
+    }
+    if (target.kind === "cohort") {
       await applyRoleLocks(workspaceId, [...menteeIds, ...mentorIds]);
-      await refreshCohortCard(client, updated);
+      await refreshCohortCard(client, target.cohort);
     }
     await publishHome(client, workspaceId, body.user.id);
+  });
+
+  // Either partner sets or updates the pair's shared goal.
+  app.view(IDS.views.goal, async ({ ack, view, body, client, context }) => {
+    const G = IDS.goal;
+    const goal = (view.state.values[G.text]?.[G.text]?.value ?? "").trim();
+    if (!goal) {
+      await ack({ response_action: "errors", errors: { [G.text]: "Write a goal before saving." } });
+      return;
+    }
+    const match = await getMatch(view.private_metadata);
+    if (!match || !isParticipant(match, body.user.id) || match.status !== "ACTIVE") {
+      await ack({ response_action: "errors", errors: { [G.text]: "This mentorship is no longer active." } });
+      return;
+    }
+    await ack();
+
+    const wasUpdate = Boolean(match.mainGoal);
+    if (wasUpdate && match.mainGoal === goal) return; // nothing changed
+    const updated = await setMainGoal(match.id, goal, body.user.id);
+    await postToMatch(client, updated, goalUpdatedMessage(updated, body.user.id, wasUpdate));
+    // Refresh both partners' Home tabs so the goal shows up everywhere.
+    const workspaceId = teamIdOf(context, body);
+    for (const person of [updated.mentor, updated.mentee]) {
+      if (!person.isDemo) await publishHome(client, workspaceId, person.slackUserId).catch(() => undefined);
+    }
   });
 
   app.view(IDS.views.manualMatch, async ({ ack, view, body, client, context }) => {

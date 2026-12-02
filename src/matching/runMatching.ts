@@ -1,6 +1,7 @@
 import type { WebClient } from "@slack/web-api";
 import { prisma } from "../db/client";
 import { log } from "../lib/log";
+import { programEndsAt } from "../lib/time";
 import { parseTopics } from "../lib/topics";
 import { cohortMemberIds, designatedMentees, designatedMentors, getCohort, markCohortMatchRun } from "../services/cohort.service";
 import { createMatch, pairHistory } from "../services/match.service";
@@ -107,7 +108,7 @@ async function doRun(client: WebClient, workspaceId: string, cohortId: string | 
       mentorId: pair.mentorId,
       menteeId: pair.menteeId,
       matchedTopics: pair.sharedTopics,
-      cycleWeeks: cohort?.cycleWeeks ?? org.cycleWeeks,
+      endsAt: programEndsAt(cohort ?? org, now),
       startedAt: now,
     });
     const { delivered, error } = await launchMatch(client, match);

@@ -50,7 +50,7 @@ export function buildNoteModal(matches: MatchWithPeople[], viewerSlackId: string
   }
 
   blocks.push(
-    textInput(N.agenda, "🗣 Topics to discuss", "What did you talk about, or want to cover?"),
+    textInput(N.agenda, "🗣 Topics Discussed", "What did you talk about?"),
     textInput(N.takeaways, "🌱 What helped me learn / grow", "Insights, advice, or moments that clicked"),
     textInput(N.actions, "✅ Next action items", "What each of you will do before next time"),
   );

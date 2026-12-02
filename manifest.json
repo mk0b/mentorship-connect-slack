@@ -42,7 +42,9 @@
         "commands",
         "groups:read",
         "im:write",
+        "im:write.topic",
         "mpim:write",
+        "mpim:write.topic",
         "users:read"
       ]
     },

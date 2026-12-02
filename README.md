@@ -69,7 +69,7 @@ To see a real 3-way group DM, invite a second account to the sandbox and set it 
 3. Run `npm run seed -- --cohort=C0123ABCD`. Priya, Elena and Sam become demo members of that cohort, since seeded users can't really join channels.
 4. Click **⚡ Match Cohort Now** from Home.
 
-> Adding cohorts required new scopes (`channels:read`, `groups:read`) and the `member_joined_channel` event. If you created the app from an older `manifest.json`, paste the new one into **App Manifest** in your app settings and click **Reinstall to Workspace**.
+> Newer features need extra scopes and events: cohorts need `channels:read`, `groups:read` and the `member_joined_channel` event, and group DM topic headers need `mpim:write.topic` and `im:write.topic`. If you created the app from an older `manifest.json`, paste the new one into **App Manifest** in your app settings and click **Reinstall to Workspace**.
 
 ## Scripts
 

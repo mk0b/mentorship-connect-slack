@@ -30,3 +30,23 @@ export function slackDate(date: Date, format = "{date_short}"): string {
   const ts = Math.floor(date.getTime() / 1000);
   return `<!date^${ts}^${format}|${date.toDateString()}>`;
 }
+
+/** "2027-08-15" → that day at 23:59 local time (TZ). */
+export function endOfLocalDay(ymd: string): Date {
+  return new Date(`${ymd}T23:59:00`);
+}
+
+/** Date → "YYYY-MM-DD" in local time (for Slack datepicker initial_date). */
+export function toYmd(date: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+}
+
+/**
+ * When a new match in a program should end: the program's fixed end date if it's set
+ * and still ahead, otherwise `cycleWeeks` after the start.
+ */
+export function programEndsAt(program: { cycleWeeks: number; endDate: Date | null }, startedAt: Date): Date {
+  if (program.endDate && program.endDate.getTime() > startedAt.getTime()) return program.endDate;
+  return addWeeks(startedAt, program.cycleWeeks);
+}

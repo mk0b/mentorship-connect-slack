@@ -36,7 +36,8 @@ export function createMatch(input: {
   mentorId: string;
   menteeId: string;
   matchedTopics: string[];
-  cycleWeeks: number;
+  /** Usually programEndsAt(program, startedAt). */
+  endsAt: Date;
   cohortId?: string | null;
   pairingNote?: string | null;
   createdBySlackId?: string | null;
@@ -53,7 +54,7 @@ export function createMatch(input: {
       pairingNote: input.pairingNote ?? null,
       createdBySlackId: input.createdBySlackId ?? null,
       startedAt,
-      endsAt: addWeeks(startedAt, input.cycleWeeks),
+      endsAt: input.endsAt,
     },
     include: withPeople,
   });
@@ -106,4 +107,28 @@ export function findActivePair(mentorId: string, menteeId: string) {
 /** ACTIVE match where this person is the mentee within the given scope (cohort or general pool). */
 export function findActiveMenteeMatchInScope(menteeId: string, cohortId: string | null) {
   return prisma.match.findFirst({ where: { menteeId, cohortId, status: "ACTIVE" }, include: withPeople });
+}
+
+export function setMainGoal(matchId: string, goal: string, bySlackId: string) {
+  return prisma.match.update({
+    where: { id: matchId },
+    data: { mainGoal: goal, mainGoalSetBy: bySlackId, mainGoalSetAt: new Date() },
+    include: withPeople,
+  });
+}
+
+export function countActiveMatchesInScope(workspaceId: string, cohortId: string | null) {
+  return prisma.match.count({ where: { workspaceId, cohortId, status: "ACTIVE" } });
+}
+
+/** Move every ACTIVE match in a program to a new end date. Returns the matches that actually changed. */
+export async function moveActiveMatchEnds(workspaceId: string, cohortId: string | null, endsAt: Date) {
+  const matches = await prisma.match.findMany({
+    where: { workspaceId, cohortId, status: "ACTIVE", NOT: { endsAt } },
+    include: withPeople,
+  });
+  if (matches.length) {
+    await prisma.match.updateMany({ where: { id: { in: matches.map((m) => m.id) } }, data: { endsAt } });
+  }
+  return matches.map((m) => ({ ...m, endsAt }));
 }

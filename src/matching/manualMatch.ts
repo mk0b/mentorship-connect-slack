@@ -1,5 +1,6 @@
 import type { WebClient } from "@slack/web-api";
 import { prisma } from "../db/client";
+import { programEndsAt } from "../lib/time";
 import { parseTopics, sharedTopics } from "../lib/topics";
 import { designatedMentees, designatedMentors, getCohort, roleLockFor } from "../services/cohort.service";
 import { createMatch, findActiveMenteeMatchInScope, findActivePair } from "../services/match.service";
@@ -79,7 +80,7 @@ export async function createManualMatch(client: WebClient, input: ManualMatchInp
     mentorId: mentor.id,
     menteeId: mentee.id,
     matchedTopics: sharedTopics(parseTopics(mentor.topics), parseTopics(mentee.topics)),
-    cycleWeeks: cohort?.cycleWeeks ?? org.cycleWeeks,
+    endsAt: programEndsAt(cohort ?? org, new Date()),
     pairingNote: input.pairingNote.trim() || null,
     createdBySlackId: input.createdBySlackId,
   });

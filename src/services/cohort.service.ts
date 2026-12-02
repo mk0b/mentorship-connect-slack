@@ -36,6 +36,7 @@ export function updateCohort(
   data: {
     name: string;
     cycleWeeks: number;
+    endDate: Date | null;
     matchingMode: MatchingMode;
     isActive: boolean;
     designatedMentorIds: string[];

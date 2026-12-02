@@ -32,10 +32,24 @@
   - Designations are about roles, not membership: cohort matching still pulls candidates from current channel members.
 - **Ongoing Facilitation & Shared Notes:**
   - Every match opens a **3-way Group DM** (Mentor + Mentee + Bot) with a tailored kickoff card.
-  - **Shared Session Notes (`/mentor-notes` + DM button):** Opens a Block Kit modal to log *Topics to Discuss*, *Takeaways / Growth Wins*, and *Action Items*, posting a formatted summary card straight to their shared DM.
+  - **Group DM Topic Header:** Slack group DMs (MPIMs) can't be renamed like channels, so right after opening one the bot calls `conversations.setTopic` to label it, e.g. *"Mentorship: Priya Shah & Alex Kim • Summer Interns 2026"* (or *"• General Pool"*). This needs the `mpim:write.topic` and `im:write.topic` scopes. It's best effort: if the topic can't be set, the match still launches.
+  - **Shared Session Notes (`/mentor-notes` + DM button):** Opens a Block Kit modal to log *Topics Discussed*, *Takeaways / Growth Wins*, and *Action Items*, posting a formatted summary card straight to their shared DM. *(The first field was renamed from "Topics to Discuss" to **"Topics Discussed"**, in both the modal and the note card, because notes are logged after a session.)*
+  - **Shared "Main Goal" for the Cycle:** Each match has an optional `mainGoal`, plus who set it and when. A **🎯 Set / Update Main Goal** button appears on the kickoff card and on the App Home match card, and the kickoff card asks the pair to agree on a goal first. Either partner can set or update it in a modal. Each change posts a short confirmation in the group DM and refreshes both partners' Home tabs. The goal is shown prominently on the Home match card and repeated in every check-in prompt, which nudges pairs who haven't set one.
   - **Automated Check-Ins:** Periodic prompts tailored to their cycle stage (kickoff goal-setting, mid-cycle check-in, end-of-cycle wrap-up/renewal).
+- **Flexible Program Duration (Weeks *or* Fixed End Date):**
+  - `Cohort` and `OrgConfig` (the General Pool) both have `cycleWeeks` and an optional `endDate`. In *Configure Cohort* / *Pool Settings*, admins choose **"Mentorships run… for a number of weeks / until a fixed end date"**, with a **Cycle Length (Weeks)** input and a **Cycle End Date** `datepicker`.
+  - We use an explicit choice instead of "date picked means date mode" because a Slack datepicker can't be cleared once a date is chosen.
+  - **New matches:** `endsAt` is the fixed end date if one is set and still in the future, otherwise `startedAt + cycleWeeks`. Once a fixed date has passed, new matches fall back to weeks until an admin sets a new date.
+  - **Editable anytime:** when the program has active matches, the settings modal offers **"Also move the end date of N active matches to the new end date"**, ticked by default. Pairs whose `endsAt` actually changes get a short 📅 notice in their group DM. Check-in stages (midpoint, wrap-up) adjust automatically because they're based on each match's own start and end dates.
+- **Run Auto-Match from Cohort Management:**
+  - **⚡ Run Auto-Match Now** is available wherever admins manage a cohort, so they don't have to go back to App Home: on each program's App Home row, on the cohort's **channel card** when the cohort is in `AUTO` mode (admin-only on click), and **right after saving** *Configure Cohort* / *Pool Settings*.
+  - After saving, the form is replaced by a **"✅ Saved"** view. It has **⚡ Run Auto-Match Now** for `AUTO` programs and **🤝 Create Manual Match** for `MANUAL` ones. Results appear in that same window.
 
 ### 4. Roadmap Parking Lot (V2 & Beyond)
 - **Browse & Request Mode:** Allow mentees to filter and request open mentors directly in App Home when `matchingMode === "BROWSE"`.
 - **Cloud Hosting & Production Deployment:** Migrate SQLite to PostgreSQL and host on Render/Railway/Fly.io with HTTP Request URLs instead of Socket Mode.
 - **Lightweight Web Dashboard (Optional):** Next.js companion app with Sign in with Slack OAuth to view long-term mentorship history and admin program metrics.
+
+### 5. Future Polish / Low-Priority To-Dos
+- [ ] **Messaging & Copy Audit:** Do a full review and tone polish of all kickoff messages, check-in prompts, and modal copy.
+- [ ] **Branding, Color Scheme & Official Logo:** Finalize the official brand color palette, Block Kit visual styling, and final app logo.

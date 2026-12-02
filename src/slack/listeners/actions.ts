@@ -4,7 +4,8 @@ import type { WebClient } from "@slack/web-api";
 import { runMatching } from "../../matching/runMatching";
 import { getCohort, listActiveCohorts } from "../../services/cohort.service";
 import { postToMatch } from "../../services/delivery.service";
-import { completeMatch, getMatch, isParticipant, renewMatch } from "../../services/match.service";
+import { completeMatch, countActiveMatchesInScope, getMatch, isParticipant, renewMatch } from "../../services/match.service";
+import { buildGoalModal } from "../blocks/goalModal";
 import { listNotes } from "../../services/notes.service";
 import { getOrCreateOrg } from "../../services/orgConfig.service";
 import { upsertFromSlack } from "../../services/profile.service";
@@ -57,16 +58,22 @@ export function registerActions(app: App) {
     await openProfileModal(client, body.trigger_id, teamIdOf(context, body), body.user.id);
   });
 
-  // value: cohortId, or "" for the general workspace pool
+  // value: cohortId, or GENERAL_POOL. Clickable from App Home, the cohort's channel card,
+  // or the "Saved" view after Configure Cohort.
   app.action<ButtonBody>(IDS.actions.runAutoMatch, async ({ ack, body, action, client, context }) => {
     await ack();
     const workspaceId = teamIdOf(context, body);
     if (!(await isAdmin(client, workspaceId, body.user.id))) return tell(client, body, "Only Mentorship Connect admins can run matching.");
 
-    // Open a modal right away (trigger_id expires in 3s), then fill in results.
-    const opened = await client.views.open({ trigger_id: body.trigger_id, view: matchResultModal("loading") });
+    // Show progress right away (trigger_id expires in 3s), then fill in results. When clicked
+    // inside a modal (the post-save view), reuse that modal instead of opening another.
+    const inModal = body.view?.type === "modal";
+    const loading = matchResultModal("loading");
+    const viewId = inModal
+      ? (await client.views.update({ view_id: body.view!.id, view: loading })).view?.id
+      : (await client.views.open({ trigger_id: body.trigger_id, view: loading })).view?.id;
     const summary = await runMatching(client, workspaceId, { cohortId: cohortIdFrom(action) ?? undefined });
-    if (opened.view?.id) await client.views.update({ view_id: opened.view.id, view: matchResultModal(summary) });
+    if (viewId) await client.views.update({ view_id: viewId, view: matchResultModal(summary) });
     await publishHome(client, workspaceId, body.user.id);
   });
 
@@ -76,7 +83,18 @@ export function registerActions(app: App) {
     const workspaceId = teamIdOf(context, body);
     if (!(await isAdmin(client, workspaceId, body.user.id))) return tell(client, body, "Only Mentorship Connect admins can create matches.");
     const cohorts = await listActiveCohorts(workspaceId);
-    await client.views.open({ trigger_id: body.trigger_id, view: buildManualMatchModal(cohorts, cohortIdFrom(action)) });
+    const view = buildManualMatchModal(cohorts, cohortIdFrom(action));
+    // From inside a modal Slack requires views.push; elsewhere open a new modal.
+    if (body.view?.type === "modal") await client.views.push({ trigger_id: body.trigger_id, view });
+    else await client.views.open({ trigger_id: body.trigger_id, view });
+  });
+
+  // Either partner opens the shared Main Goal editor (kickoff card or App Home).
+  app.action<ButtonBody>(IDS.actions.setGoal, async ({ ack, body, action, client }) => {
+    await ack();
+    const match = await loadOwnMatch(body, action);
+    if (!match || match.status !== "ACTIVE") return notAllowed(client, body);
+    await client.views.open({ trigger_id: body.trigger_id, view: buildGoalModal(match, body.user.id) });
   });
 
   // value: cohortId, or GENERAL_POOL for general pool settings
@@ -87,14 +105,15 @@ export function registerActions(app: App) {
       return tell(client, body, "Only Mentorship Connect admins can configure cohorts. Ask a workspace admin for help.");
     }
     const cohortId = cohortIdFrom(action);
+    const activeMatches = await countActiveMatchesInScope(workspaceId, cohortId);
     if (!cohortId) {
       const org = await getOrCreateOrg(workspaceId);
-      await client.views.open({ trigger_id: body.trigger_id, view: buildSettingsModal({ kind: "general", org }) });
+      await client.views.open({ trigger_id: body.trigger_id, view: buildSettingsModal({ kind: "general", org }, activeMatches) });
       return;
     }
     const cohort = await getCohort(cohortId);
     if (!cohort || cohort.workspaceId !== workspaceId) return tell(client, body, "That cohort no longer exists.");
-    await client.views.open({ trigger_id: body.trigger_id, view: buildSettingsModal({ kind: "cohort", cohort }) });
+    await client.views.open({ trigger_id: body.trigger_id, view: buildSettingsModal({ kind: "cohort", cohort }, activeMatches) });
   });
 
   app.action<ButtonBody>(IDS.actions.logNote, async ({ ack, body, action, client }) => {

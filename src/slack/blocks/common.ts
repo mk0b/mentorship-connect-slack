@@ -16,3 +16,12 @@ export const clip = (s: string, max = 2900) => (s.length > max ? `${s.slice(0, m
 /** Render free text as a quoted block, or a placeholder if empty. */
 export const quoted = (s: string, empty = "_—_") =>
   s.trim() ? clip(s.trim().split("\n").map((l) => `> ${l}`).join("\n")) : empty;
+
+/** "for *8 weeks*" or "until *Aug 15, 2027*" (fixed end dates only count while still ahead). */
+export function programLengthText(program: { cycleWeeks: number; endDate: Date | null }, now = new Date()): string {
+  if (program.endDate && program.endDate.getTime() > now.getTime()) {
+    const ts = Math.floor(program.endDate.getTime() / 1000);
+    return `until *<!date^${ts}^{date_short}|${program.endDate.toDateString()}>*`;
+  }
+  return `for *${program.cycleWeeks} weeks*`;
+}

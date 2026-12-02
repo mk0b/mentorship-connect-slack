@@ -41,6 +41,7 @@ model OrgConfig {
   workspaceId           String       @unique // Slack team_id
   matchingMode          MatchingMode @default(AUTO)
   cycleWeeks            Int          @default(8)
+  endDate               DateTime? // when set (and in the future), new general-pool matches end on this date instead of after cycleWeeks
   matchDayOfWeek        Int          @default(1) // 0=Sun … 6=Sat
   checkinFrequencyWeeks Int          @default(2)
   lastMatchRunAt        DateTime?
@@ -83,6 +84,7 @@ model Cohort {
   channelId           String       @unique // Slack channel id
   name                String // defaults to the channel name; admins can rename
   cycleWeeks          Int          @default(8)
+  endDate             DateTime? // when set (and in the future), new matches end on this date instead of after cycleWeeks
   matchingMode        MatchingMode @default(AUTO)
   isActive            Boolean      @default(true)
   demoMemberIds       Json         @default("[]") // dev only: seeded demo slackUserIds treated as channel members
@@ -115,6 +117,9 @@ model Match {
   currentWeek      Int         @default(1)
   pairingNote      String? // manual matches: optional reason, shown in the intro DM
   createdBySlackId String? // manual matches: admin who created it (null = auto-match)
+  mainGoal         String? // shared goal for the cycle, set by either partner
+  mainGoalSetBy    String? // Slack user id of whoever last set the goal
+  mainGoalSetAt    DateTime?
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
 
@@ -136,7 +141,7 @@ model SessionNote {
   id            String   @id @default(cuid())
   matchId       String
   authorSlackId String
-  agendaTopics  String // "Topics to Discuss"
+  agendaTopics  String // "Topics Discussed"
   takeaways     String // "What Helped Me Learn/Grow"
   actionItems   String // "Next Action Items"
   createdAt     DateTime @default(now())

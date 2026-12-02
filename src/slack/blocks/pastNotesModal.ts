@@ -15,7 +15,7 @@ export function buildPastNotesModal(notes: NoteWithMatch[], viewerSlackId: strin
   for (const n of notes) {
     const partner = n.match.mentor.slackUserId === viewerSlackId ? n.match.mentee : n.match.mentor;
     const body =
-      line("🗣", "Topics", n.agendaTopics) + line("🌱", "What helped", n.takeaways) + line("✅", "Next actions", n.actionItems);
+      line("🗣", "Topics Discussed", n.agendaTopics) + line("🌱", "What helped", n.takeaways) + line("✅", "Next actions", n.actionItems);
     blocks.push(
       section(clip(body || "_Empty note_")),
       context(

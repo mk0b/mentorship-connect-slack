@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addWeeks, totalWeeks, weekOfCycle } from "../src/lib/time";
+import { addWeeks, endOfLocalDay, programEndsAt, toYmd, totalWeeks, weekOfCycle } from "../src/lib/time";
 import { dueStage } from "../src/scheduler/stages";
 
 const start = new Date("2026-01-05T09:00:00Z");
@@ -37,5 +37,23 @@ describe("dueStage (8-week cycle, every 2 weeks)", () => {
     const weekly = { ...match, checkinFrequencyWeeks: 1 };
     const schedule = Array.from({ length: 8 }, (_, i) => dueStage(weekly, at(i, 1))?.kind ?? null);
     expect(schedule).toEqual([null, "CHECKIN", "CHECKIN", "MIDPOINT", "CHECKIN", "CHECKIN", "CHECKIN", "WRAPUP"]);
+  });
+});
+
+describe("program end dates", () => {
+  it("uses cycleWeeks when there's no fixed end date", () => {
+    expect(programEndsAt({ cycleWeeks: 6, endDate: null }, start)).toEqual(addWeeks(start, 6));
+  });
+  it("uses the fixed end date when it's after the start", () => {
+    const end = endOfLocalDay("2026-03-31");
+    expect(programEndsAt({ cycleWeeks: 6, endDate: end }, start)).toEqual(end);
+  });
+  it("falls back to cycleWeeks once the fixed end date has passed", () => {
+    const past = endOfLocalDay("2025-12-01");
+    expect(programEndsAt({ cycleWeeks: 4, endDate: past }, start)).toEqual(addWeeks(start, 4));
+  });
+  it("round-trips YYYY-MM-DD for datepickers", () => {
+    expect(toYmd(endOfLocalDay("2027-08-15"))).toBe("2027-08-15");
+    expect(endOfLocalDay("2027-08-15").getHours()).toBe(23);
   });
 });

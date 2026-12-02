@@ -6,12 +6,21 @@ import { PROMPTS, type PromptKind } from "../../scheduler/prompts";
 import { slackDate } from "../../lib/time";
 import { formatTopics, parseTopics } from "../../lib/topics";
 import { IDS } from "../ids";
-import { context, divider, header, plain, quoted, section } from "./common";
+import { context, divider, header, plain, programLengthText, quoted, section } from "./common";
 
 type Message = { text: string; blocks: KnownBlock[] };
 
 const mention = (p: { slackUserId: string; displayName: string; isDemo: boolean }) =>
   p.isDemo ? `*${p.displayName}*` : `<@${p.slackUserId}>`;
+
+/** 🎯 Set / Update Main Goal. Used on the kickoff card and the Home match card. */
+export const goalButton = (match: { id: string; mainGoal: string | null }, style?: "primary"): ActionsBlockElement => ({
+  type: "button",
+  action_id: IDS.actions.setGoal,
+  value: match.id,
+  text: plain(match.mainGoal ? "🎯 Update Main Goal" : "🎯 Set Main Goal"),
+  ...(style ? { style } : {}),
+});
 
 const noteButtons = (matchId: string): KnownBlock => ({
   type: "actions",
@@ -51,7 +60,15 @@ export function welcomeMessage(match: MatchWithPeople, opts: { demoPartnerName?:
     context(`📅 This mentorship runs until ${slackDate(match.endsAt)}. I'll check in every couple of weeks with prompts.`),
     divider(),
     ...promptBlocks("KICKOFF"),
-    noteButtons(match.id),
+    section("*🎯 Start here:* agree on one *main goal* for this mentorship and save it. You'll both see it on your Home tab all cycle long."),
+    {
+      type: "actions",
+      elements: [
+        goalButton(match, "primary"),
+        { type: "button", action_id: IDS.actions.logNote, value: match.id, text: plain("📝 Log Session Note") },
+        { type: "button", action_id: IDS.actions.viewNotes, value: match.id, text: plain("📚 View Past Notes") },
+      ],
+    },
   );
   const where = match.cohort ? ` (#${match.cohort.name})` : "";
   return { text: `You've been matched${where}: ${match.mentor.displayName} ↔ ${match.mentee.displayName}`, blocks };
@@ -68,7 +85,7 @@ export function noteCardMessage(
       {
         type: "section",
         fields: [
-          { type: "mrkdwn", text: `*🗣 Topics discussed*\n${quoted(note.agendaTopics)}` },
+          { type: "mrkdwn", text: `*🗣 Topics Discussed*\n${quoted(note.agendaTopics)}` },
           { type: "mrkdwn", text: `*🌱 What helped*\n${quoted(note.takeaways)}` },
         ],
       },
@@ -84,6 +101,12 @@ export function checkinMessage(match: MatchWithPeople, kind: Exclude<PromptKind,
     context(`📅 Week *${week}* of ${total} · ${mention(match.mentor)} & ${mention(match.mentee)}`),
     ...promptBlocks(kind),
   ];
+  // Keep the shared goal in view at every check-in (and nudge pairs who haven't set one).
+  blocks.push(
+    match.mainGoal
+      ? section(`🎯 *Your main goal:* ${match.mainGoal}`)
+      : context("🎯 You haven't set a main goal yet. Agreeing on one makes these check-ins much more useful."),
+  );
   if (kind === "WRAPUP") {
     blocks.push(
       section("*What's next?* Either of you can choose:"),
@@ -100,6 +123,23 @@ export function checkinMessage(match: MatchWithPeople, kind: Exclude<PromptKind,
     blocks.push(noteButtons(match.id));
   }
   return { text: PROMPTS[kind].title, blocks };
+}
+
+export function goalUpdatedMessage(match: { id: string; mainGoal: string | null }, bySlackId: string, wasUpdate: boolean): Message {
+  return {
+    text: `🎯 Main goal ${wasUpdate ? "updated" : "set"}: ${match.mainGoal ?? ""}`,
+    blocks: [
+      section(`🎯 <@${bySlackId}> ${wasUpdate ? "updated" : "set"} your *main goal* for this mentorship:\n${quoted(match.mainGoal ?? "")}`),
+      context("You'll both see it on your Mentorship Connect Home tab and in each check-in."),
+    ],
+  };
+}
+
+export function endDateChangedMessage(programName: string, endsAt: Date): Message {
+  return {
+    text: `📅 Your mentorship's end date changed to ${endsAt.toDateString()}`,
+    blocks: [section(`📅 *Heads up:* the program team updated the end date for *${programName}*. Your mentorship now runs until ${slackDate(endsAt)}.`)],
+  };
 }
 
 export function renewedMessage(match: MatchWithPeople, bySlackId: string): Message {
@@ -173,6 +213,19 @@ export function cohortWelcomeMessage(cohort: Cohort): Message {
   ];
   if (manual) {
     buttons.push({ type: "button", action_id: IDS.actions.createManualMatch, value: cohort.id, text: plain("🤝 Create Manual Match") });
+  } else if (cohort.matchingMode === "AUTO") {
+    buttons.push({
+      type: "button",
+      action_id: IDS.actions.runAutoMatch,
+      value: cohort.id,
+      text: plain("⚡ Run Auto-Match Now"),
+      confirm: {
+        title: plain("Run matching now?"),
+        text: { type: "mrkdwn", text: "This pairs every eligible mentee in this channel right away and opens their group DMs." },
+        confirm: plain("Run it"),
+        deny: plain("Cancel"),
+      },
+    });
   }
   buttons.push({ type: "button", action_id: IDS.actions.configureCohort, value: cohort.id, text: plain("⚙️ Configure Cohort (Admin)") });
 
@@ -184,7 +237,7 @@ export function cohortWelcomeMessage(cohort: Cohort): Message {
         `Hi everyone! <#${cohort.channelId}> is now the *${cohort.name}* mentorship cohort.\n\n` +
           `• ${how}.\n` +
           `• Each pair gets a private group DM with conversation prompts and a shared notes log.\n` +
-          `• Mentorships run for *${cohort.cycleWeeks} weeks*.`,
+          `• Mentorships run ${programLengthText(cohort)}.`,
       ),
       section(
         preassigned
@@ -192,7 +245,11 @@ export function cohortWelcomeMessage(cohort: Cohort): Message {
           : "*To take part:* set up your profile and choose whether you're a mentor, a mentee, or both.",
       ),
       { type: "actions", elements: buttons },
-      context(manual ? "🔒 *Create Manual Match* and *Configure Cohort* are for program admins." : "🔒 *Configure Cohort* is for program admins."),
+      context(
+        manual
+          ? "🔒 *Create Manual Match* and *Configure Cohort* are for program admins."
+          : "🔒 *Run Auto-Match Now* and *Configure Cohort* are for program admins.",
+      ),
     ],
   };
 }

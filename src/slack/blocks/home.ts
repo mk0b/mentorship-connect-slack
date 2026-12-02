@@ -7,7 +7,8 @@ import type { Profile } from "../../services/profile.service";
 import { DAY_NAMES, slackDate, totalWeeks, weekOfCycle } from "../../lib/time";
 import { formatTopics, parseTopics } from "../../lib/topics";
 import { GENERAL_POOL, IDS } from "../ids";
-import { context, divider, header, plain, section } from "./common";
+import { context, divider, header, plain, programLengthText, section } from "./common";
+import { goalButton } from "./messages";
 
 const ROLE_LABEL = { MENTOR: "🧭 Mentor", MENTEE: "🌱 Mentee", BOTH: "🔄 Mentor & Mentee" } as const;
 
@@ -97,15 +98,22 @@ export function buildHomeView({ profile, matches, org, admin, roleLock, now = ne
           text: plain("📝 Log Note"),
         },
       },
+      // The shared goal is the most important thing on the card, so it gets its own prominent block.
+      m.mainGoal
+        ? section(`🎯 *Main goal*\n>${m.mainGoal.replace(/\n/g, "\n>")}`)
+        : context("🎯 _No main goal yet. Agree on one with your partner and set it below._"),
       context(
         `📅 Week *${week}* of ${total}`,
         `Ends ${slackDate(m.endsAt)}`,
-        m.cohort ? `🎓 #${m.cohort.name}` : "🌐 General pool",
+        m.cohort ? `🎓 ${m.cohort.name}` : "🌐 General pool",
         m.channelId ? `<#${m.channelId}>` : "_demo match — no DM_",
       ),
       {
         type: "actions",
-        elements: [{ type: "button", action_id: IDS.actions.viewNotes, value: m.id, text: plain("📚 View Past Notes") }],
+        elements: [
+          goalButton(m, m.mainGoal ? undefined : "primary"),
+          { type: "button", action_id: IDS.actions.viewNotes, value: m.id, text: plain("📚 View Past Notes") },
+        ],
       },
     );
   }
@@ -167,7 +175,7 @@ function adminBlocks(org: Org, admin: AdminData): KnownBlock[] {
     ),
     // General pool
     section(
-      `*🌐 General Workspace Pool*\n${MODE_LABEL[org.matchingMode]} · ${org.cycleWeeks}-week cycles · *${admin.generalActiveMatches}* active matches`,
+      `*🌐 General Workspace Pool*\n${MODE_LABEL[org.matchingMode]} · runs ${programLengthText(org)} · *${admin.generalActiveMatches}* active matches`,
     ),
     context(`Everyone with an active profile · ${lastRun(org.lastMatchRunAt)}`),
     scopeActions(org.matchingMode, GENERAL_POOL, "⚙️ Pool Settings", false), // Slack rejects empty button values
@@ -181,7 +189,7 @@ function adminBlocks(org: Org, admin: AdminData): KnownBlock[] {
   for (const { cohort, activeMatches } of admin.cohorts) {
     blocks.push(
       section(
-        `*${cohort.name}*  <#${cohort.channelId}>\n${MODE_LABEL[cohort.matchingMode]} · ${cohort.cycleWeeks}-week cycles · *${activeMatches}* active matches`,
+        `*${cohort.name}*  <#${cohort.channelId}>\n${MODE_LABEL[cohort.matchingMode]} · runs ${programLengthText(cohort)} · *${activeMatches}* active matches`,
       ),
       context(
         cohort.matchingMode === "AUTO"

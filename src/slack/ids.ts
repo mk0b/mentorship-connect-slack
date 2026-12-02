@@ -6,6 +6,7 @@ export const IDS = {
     createManualMatch: "admin_create_manual_match", // value: cohortId, or "" for the general pool
     configureCohort: "cohort_configure", // value: cohortId
     logNote: "match_log_note",
+    setGoal: "match_set_goal", // value: matchId
     viewNotes: "match_view_notes",
     renew: "match_renew",
     wrapUp: "match_wrap_up",
@@ -17,6 +18,8 @@ export const IDS = {
     matchResult: "match_result_modal",
     cohort: "cohort_modal",
     manualMatch: "manual_match_modal",
+    goal: "goal_modal",
+    cohortSaved: "cohort_saved_modal",
   },
   profile: {
     role: "role",
@@ -38,6 +41,12 @@ export const IDS = {
     status: "cohort_status",
     mentees: "cohort_designated_mentees",
     mentors: "cohort_designated_mentors",
+    endMode: "cohort_end_mode", // "weeks" | "date"
+    endDate: "cohort_end_date",
+    applyEnd: "cohort_apply_end_date",
+  },
+  goal: {
+    text: "goal_text",
   },
   manual: {
     cohort: "manual_cohort",
