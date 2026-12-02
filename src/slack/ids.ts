@@ -41,7 +41,7 @@ export const IDS = {
     status: "cohort_status",
     mentees: "cohort_designated_mentees",
     mentors: "cohort_designated_mentors",
-    endMode: "cohort_end_mode", // "weeks" | "date"
+    durationType: "cohort_duration_type", // "WEEKS" | "END_DATE"; dispatches block_actions to re-render the modal
     endDate: "cohort_end_date",
     applyEnd: "cohort_apply_end_date",
   },

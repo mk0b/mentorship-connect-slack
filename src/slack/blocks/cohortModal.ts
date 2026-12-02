@@ -13,23 +13,77 @@ const statusOptions: PlainTextOption[] = [
   { text: plain("⏸️ Inactive: no matching, hidden from the dashboard"), value: "inactive" },
 ];
 
-const endModeOptions: PlainTextOption[] = [
-  { text: plain("📆 For a number of weeks"), value: "weeks" },
-  { text: plain("🏁 Until a fixed end date"), value: "date" },
-];
 export const APPLY_END_VALUE = "apply";
 const applyEndOption = (n: number): PlainTextOption => ({
   text: plain(`Also move the end date of ${n} active match${n === 1 ? "" : "es"} to the new end date`),
   value: APPLY_END_VALUE,
 });
 
+// ── Cycle duration: weeks OR a specific end date ─────────────
+
+export const DURATION = { WEEKS: "WEEKS", END_DATE: "END_DATE" } as const;
+export type DurationType = (typeof DURATION)[keyof typeof DURATION];
+
+const durationOptions: Record<DurationType, PlainTextOption> = {
+  WEEKS: { text: plain("Cycle length (weeks)"), value: DURATION.WEEKS },
+  END_DATE: { text: plain("Specific end date"), value: DURATION.END_DATE },
+};
+
+export const parseDurationType = (value: string | null | undefined): DurationType =>
+  value === DURATION.END_DATE ? DURATION.END_DATE : DURATION.WEEKS;
+
+/** END_DATE when the cohort already has an explicit end date, otherwise WEEKS. */
+export const defaultDurationType = (cohort: Pick<Cohort, "endDate">): DurationType =>
+  cohort.endDate ? DURATION.END_DATE : DURATION.WEEKS;
+
+/**
+ * Carried in private_metadata so the modal can be re-rendered when the duration type
+ * toggles. Drafts remember what the admin typed into the input that just got hidden,
+ * so switching back and forth doesn't lose it.
+ */
+export interface CohortModalMeta {
+  cohortId: string;
+  activeMatches: number;
+  draftWeeks?: number;
+  draftDate?: string; // "YYYY-MM-DD"
+}
+
+export function parseCohortModalMeta(raw: string): CohortModalMeta {
+  try {
+    const meta = JSON.parse(raw) as Partial<CohortModalMeta>;
+    if (typeof meta.cohortId === "string") return { activeMatches: 0, ...meta } as CohortModalMeta;
+  } catch {
+    // Older modals stored the bare cohort id.
+  }
+  return { cohortId: raw, activeMatches: 0 };
+}
+
+export interface SettingsModalOptions {
+  /** Which duration input to show. Defaults from the cohort (see defaultDurationType). */
+  durationType?: DurationType;
+  draftWeeks?: number;
+  draftDate?: string;
+}
+
 /**
  * Configure Cohort modal. Every mentorship program is a channel cohort.
+ * Only the input for the selected duration type is rendered. The "Cycle duration"
+ * radio has dispatch_action, and its handler re-renders this modal via views.update.
  * `activeMatches` (in this cohort) controls whether the "move active matches" option is shown.
  */
-export function buildSettingsModal(cohort: Cohort, activeMatches = 0): View {
+export function buildSettingsModal(cohort: Cohort, activeMatches = 0, opts: SettingsModalOptions = {}): View {
   const C = IDS.cohort;
   const current = cohort;
+  const durationType = opts.durationType ?? defaultDurationType(cohort);
+  const weeksValue = opts.draftWeeks ?? cohort.cycleWeeks;
+  const dateValue = opts.draftDate ?? (cohort.endDate ? toYmd(cohort.endDate) : undefined);
+  const meta: CohortModalMeta = {
+    cohortId: cohort.id,
+    activeMatches,
+    ...(opts.draftWeeks != null ? { draftWeeks: opts.draftWeeks } : {}),
+    ...(opts.draftDate ? { draftDate: opts.draftDate } : {}),
+  };
+
   const blocks: KnownBlock[] = [
     context(`Channel: <#${cohort.channelId}>`),
     {
@@ -38,67 +92,65 @@ export function buildSettingsModal(cohort: Cohort, activeMatches = 0): View {
       label: plain("Cohort name"),
       element: { type: "plain_text_input", action_id: C.name, initial_value: cohort.name, max_length: 80 },
     },
-  ];
-
-  // Cycle duration: a number of weeks, or a fixed end date. A Slack datepicker can't be
-  // cleared once set, so an explicit choice decides which one applies.
-  const usesEndDate = Boolean(current.endDate && current.endDate.getTime() > Date.now());
-  blocks.push(
-    { type: "divider" },
-    section("*How long do mentorships run?*"),
     {
       type: "input",
-      block_id: C.endMode,
-      label: plain("Mentorships run…"),
+      block_id: C.durationType,
+      dispatch_action: true, // selecting an option sends block_actions → re-render with the matching input
+      label: plain("Cycle duration"),
       element: {
         type: "radio_buttons",
-        action_id: C.endMode,
-        options: endModeOptions,
-        initial_option: endModeOptions[usesEndDate ? 1 : 0],
+        action_id: C.durationType,
+        options: [durationOptions.WEEKS, durationOptions.END_DATE],
+        initial_option: durationOptions[durationType],
       },
     },
-    {
+  ];
+
+  if (durationType === DURATION.WEEKS) {
+    blocks.push({
       type: "input",
       block_id: C.cycleWeeks,
-      label: plain("Cycle Length (Weeks)"),
-      hint: plain("Used when “for a number of weeks” is selected. Existing matches keep their end date."),
+      label: plain("Cycle length (weeks)"),
+      hint: plain("New matches end this many weeks after they start. Existing matches keep their end date."),
       element: {
         type: "number_input",
         action_id: C.cycleWeeks,
         is_decimal_allowed: false,
         min_value: "1",
         max_value: "52",
-        initial_value: String(current.cycleWeeks),
+        initial_value: String(weeksValue),
       },
-    },
-    {
+    });
+  } else {
+    blocks.push({
       type: "input",
       block_id: C.endDate,
-      optional: true,
-      label: plain("Cycle End Date"),
-      hint: plain("Used when “until a fixed end date” is selected. New matches end on this date. You can change it anytime."),
+      label: plain("Cycle end date"),
+      hint: plain("New matches end on this date. You can change it anytime."),
       element: {
         type: "datepicker",
         action_id: C.endDate,
         placeholder: plain("Pick the program's last day"),
-        ...(current.endDate ? { initial_date: toYmd(current.endDate) } : {}),
-      },
-    },
-  );
-  if (activeMatches > 0) {
-    blocks.push({
-      type: "input",
-      block_id: C.applyEnd,
-      optional: true,
-      label: plain("Active matches"),
-      element: {
-        type: "checkboxes",
-        action_id: C.applyEnd,
-        options: [applyEndOption(activeMatches)],
-        initial_options: [applyEndOption(activeMatches)],
+        ...(dateValue ? { initial_date: dateValue } : {}),
       },
     });
+    // Moving existing matches only makes sense when there's an end date to move them to.
+    if (activeMatches > 0) {
+      blocks.push({
+        type: "input",
+        block_id: C.applyEnd,
+        optional: true,
+        label: plain("Active matches"),
+        element: {
+          type: "checkboxes",
+          action_id: C.applyEnd,
+          options: [applyEndOption(activeMatches)],
+          initial_options: [applyEndOption(activeMatches)],
+        },
+      });
+    }
   }
+
   blocks.push(
     { type: "divider" },
     {
@@ -170,7 +222,7 @@ export function buildSettingsModal(cohort: Cohort, activeMatches = 0): View {
   return {
     type: "modal",
     callback_id: IDS.views.cohort,
-    private_metadata: cohort.id,
+    private_metadata: JSON.stringify(meta),
     title: plain("Configure Cohort"),
     submit: plain("Save"),
     close: plain("Cancel"),

@@ -4,7 +4,7 @@ import type { Role } from "../../generated/prisma/client";
 import { postToMatch } from "../../services/delivery.service";
 import { getMatch, isParticipant, moveActiveMatchEnds, setMainGoal } from "../../services/match.service";
 import { endOfLocalDay } from "../../lib/time";
-import { APPLY_END_VALUE, buildSettingsSavedView } from "../blocks/cohortModal";
+import { APPLY_END_VALUE, buildSettingsSavedView, DURATION, parseCohortModalMeta, parseDurationType } from "../blocks/cohortModal";
 import { createNote } from "../../services/notes.service";
 import { createManualMatch, validateManualMatch } from "../../matching/manualMatch";
 import { applyRoleLocks, getCohort, roleLockFor, updateCohort } from "../../services/cohort.service";
@@ -76,25 +76,33 @@ export function registerViews(app: App) {
 }
 
 export function registerAdminViews(app: App) {
-  // Configure Cohort (private_metadata = cohortId). Every program is a channel cohort.
+  // Configure Cohort (private_metadata = CohortModalMeta JSON). Every program is a channel cohort.
   app.view(IDS.views.cohort, async ({ ack, view, body, client, context }) => {
     const C = IDS.cohort;
     const v = view.state.values;
     const workspaceId = teamIdOf(context, body);
-    const cycleWeeks = Number(v[C.cycleWeeks]?.[C.cycleWeeks]?.value ?? 0);
+    const meta = parseCohortModalMeta(view.private_metadata);
     const mode = v[C.mode]?.[C.mode]?.selected_option?.value;
     const matchingMode = mode === "MANUAL" ? "MANUAL" : "AUTO";
     const name = (v[C.name]?.[C.name]?.value ?? "").trim().replace(/^#/, "");
     const menteeIds = v[C.mentees]?.[C.mentees]?.selected_users ?? [];
     const mentorIds = v[C.mentors]?.[C.mentors]?.selected_users ?? [];
-    const useEndDate = v[C.endMode]?.[C.endMode]?.selected_option?.value === "date";
-    const pickedDate = v[C.endDate]?.[C.endDate]?.selected_date ?? null; // "YYYY-MM-DD"
-    const applyToActive = (v[C.applyEnd]?.[C.applyEnd]?.selected_options ?? []).some((o) => o.value === APPLY_END_VALUE);
-    const endDate = useEndDate && pickedDate ? endOfLocalDay(pickedDate) : null;
 
+    // Only the input for the selected duration type is in the view, so only read that one.
+    const durationType = parseDurationType(v[C.durationType]?.[C.durationType]?.selected_option?.value);
+    const usesWeeks = durationType === DURATION.WEEKS;
+    const weeksInput = usesWeeks ? Number(v[C.cycleWeeks]?.[C.cycleWeeks]?.value ?? 0) : null;
+    const pickedDate = usesWeeks ? null : (v[C.endDate]?.[C.endDate]?.selected_date ?? null); // "YYYY-MM-DD"
+    const endDate = pickedDate ? endOfLocalDay(pickedDate) : null;
+    const applyToActive =
+      !usesWeeks && (v[C.applyEnd]?.[C.applyEnd]?.selected_options ?? []).some((o) => o.value === APPLY_END_VALUE);
+
+    // Error keys must be blocks that are actually in the view.
     const errors: Record<string, string> = {};
-    if (!Number.isInteger(cycleWeeks) || cycleWeeks < 1 || cycleWeeks > 52) errors[C.cycleWeeks] = "Enter a number of weeks from 1 to 52.";
-    if (useEndDate && !pickedDate) errors[C.endDate] = "Pick an end date, or switch to “for a number of weeks”.";
+    if (usesWeeks && (!Number.isInteger(weeksInput) || weeksInput! < 1 || weeksInput! > 52)) {
+      errors[C.cycleWeeks] = "Enter a number of weeks from 1 to 52.";
+    }
+    if (!usesWeeks && !pickedDate) errors[C.endDate] = "Pick an end date, or switch to “Cycle length (weeks)”.";
     else if (endDate && endDate.getTime() <= Date.now()) errors[C.endDate] = "The end date must be in the future.";
     if (!name) errors[C.name] = "Give the cohort a name.";
     const inBoth = menteeIds.filter((id) => mentorIds.includes(id));
@@ -106,13 +114,13 @@ export function registerAdminViews(app: App) {
 
     const profile = await getProfile(workspaceId, body.user.id);
     if (!profile?.isAdmin) {
-      await ack({ response_action: "errors", errors: { [C.cycleWeeks]: "Only Mentorship Connect admins can change these settings." } });
+      await ack({ response_action: "errors", errors: { [C.name]: "Only Mentorship Connect admins can change these settings." } });
       return;
     }
 
     // Save first (fast DB writes), then swap the form for a "Saved" view with next actions,
     // then do the slower Slack work (notices, card refresh, Home refresh) after acking.
-    const existing = await getCohort(view.private_metadata);
+    const existing = await getCohort(meta.cohortId);
     if (!existing || existing.workspaceId !== workspaceId) {
       await ack({ response_action: "errors", errors: { [C.name]: "This cohort no longer exists." } });
       return;
@@ -122,7 +130,9 @@ export function registerAdminViews(app: App) {
     const keepDemo = (ids: unknown) => parseStringArray(ids).filter((id) => id.startsWith("UDEMO"));
     const cohort = await updateCohort(existing.id, {
       name,
-      cycleWeeks,
+      // WEEKS: save the weeks and clear any end date. END_DATE: save the date and keep the
+      // stored week count (still used for renewals and if the date later passes).
+      cycleWeeks: weeksInput ?? existing.cycleWeeks,
       endDate,
       matchingMode,
       isActive,

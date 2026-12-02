@@ -1,4 +1,4 @@
-import type { App, BlockAction, ButtonAction } from "@slack/bolt";
+import type { App, BlockAction, ButtonAction, RadioButtonsAction } from "@slack/bolt";
 import type { KnownBlock } from "@slack/types";
 import type { WebClient } from "@slack/web-api";
 import { runMatching } from "../../matching/runMatching";
@@ -8,7 +8,8 @@ import { completeMatch, countActiveMatchesInCohort, getMatch, isParticipant, ren
 import { buildGoalModal } from "../blocks/goalModal";
 import { listNotes } from "../../services/notes.service";
 import { upsertFromSlack } from "../../services/profile.service";
-import { buildSettingsModal } from "../blocks/cohortModal";
+import { buildSettingsModal, parseCohortModalMeta, parseDurationType } from "../blocks/cohortModal";
+import { log } from "../../lib/log";
 import { buildManualMatchModal } from "../blocks/manualMatchModal";
 import { completedMessage, matchResultModal, renewedMessage } from "../blocks/messages";
 import { buildNoteModal } from "../blocks/noteModal";
@@ -110,6 +111,41 @@ export function registerActions(app: App) {
     if (!cohort || cohort.workspaceId !== workspaceId) return tell(client, body, "That cohort no longer exists.");
     const activeMatches = await countActiveMatchesInCohort(workspaceId, cohort.id);
     await client.views.open({ trigger_id: body.trigger_id, view: buildSettingsModal(cohort, activeMatches) });
+  });
+
+  // Configure Cohort: the "Cycle duration" radio has dispatch_action, so toggling it lands
+  // here. Re-render the modal with only the matching input (weeks OR end date).
+  app.action<BlockAction<RadioButtonsAction>>(IDS.cohort.durationType, async ({ ack, body, action, client }) => {
+    await ack();
+    const view = body.view;
+    if (!view || view.callback_id !== IDS.views.cohort) return;
+
+    const C = IDS.cohort;
+    const meta = parseCohortModalMeta(view.private_metadata);
+    const cohort = await getCohort(meta.cohortId);
+    if (!cohort) return;
+
+    // Remember whatever was typed into the input that's about to be hidden, so switching
+    // back restores it. (Slack keeps the state of inputs whose block_id/action_id stay the same.)
+    const v = view.state.values;
+    const weeksRaw = v[C.cycleWeeks]?.[C.cycleWeeks]?.value;
+    const dateRaw = v[C.endDate]?.[C.endDate]?.selected_date;
+    const draftWeeks = weeksRaw && Number.isInteger(Number(weeksRaw)) ? Number(weeksRaw) : meta.draftWeeks;
+    const draftDate = dateRaw ?? meta.draftDate;
+
+    try {
+      await client.views.update({
+        view_id: view.id,
+        hash: view.hash, // guards against overwriting a newer version of this modal
+        view: buildSettingsModal(cohort, meta.activeMatches, {
+          durationType: parseDurationType(action.selected_option?.value),
+          draftWeeks,
+          draftDate,
+        }),
+      });
+    } catch (err) {
+      log.warn("Couldn't re-render Configure Cohort after duration toggle", (err as Error).message);
+    }
   });
 
   app.action<ButtonBody>(IDS.actions.logNote, async ({ ack, body, action, client }) => {
