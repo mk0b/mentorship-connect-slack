@@ -2,8 +2,8 @@
 export const IDS = {
   actions: {
     editProfile: "home_edit_profile",
-    runAutoMatch: "admin_run_auto_match", // value: cohortId, or "" for the general pool
-    createManualMatch: "admin_create_manual_match", // value: cohortId, or "" for the general pool
+    runAutoMatch: "admin_run_auto_match", // value: cohortId
+    createManualMatch: "admin_create_manual_match", // value: cohortId
     configureCohort: "cohort_configure", // value: cohortId
     logNote: "match_log_note",
     setGoal: "match_set_goal", // value: matchId
@@ -55,6 +55,3 @@ export const IDS = {
     note: "manual_note",
   },
 } as const;
-
-/** Sentinel option value for "General workspace pool" in cohort selectors. */
-export const GENERAL_POOL = "general";

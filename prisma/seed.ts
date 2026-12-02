@@ -128,7 +128,7 @@ async function main() {
     console.log(`  ✓ ${u.displayName.padEnd(24)} ${u.role.padEnd(6)} ${u.isActive ? "active" : "paused"}`);
   }
   console.log(`\n🌱 Seeded ${DEMO_USERS.length} demo profiles into workspace ${workspaceId}.`);
-  console.log(`Tip: set your own profile to MENTEE with "System design", "Career growth" and "Engineering leadership" to get matched with Priya.`);
+  console.log(`Tip: demo users only take part through a cohort (every program is a channel). Run with --cohort=<channel ID>, then set your own profile to MENTEE with "System design", "Career growth" and "Engineering leadership" to get matched with Priya.`);
 
   const cohortArg = process.argv.find((a) => a.startsWith("--cohort="))?.split("=")[1];
   if (cohortArg) {

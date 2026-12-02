@@ -3,14 +3,13 @@ import { prisma } from "../db/client";
 import { programEndsAt } from "../lib/time";
 import { parseTopics, sharedTopics } from "../lib/topics";
 import { designatedMentees, designatedMentors, getCohort, roleLockFor } from "../services/cohort.service";
-import { createMatch, findActiveMenteeMatchInScope, findActivePair } from "../services/match.service";
-import { getOrCreateOrg } from "../services/orgConfig.service";
+import { createMatch, findActiveMenteeMatchInCohort, findActivePair } from "../services/match.service";
 import { upsertFromSlack } from "../services/profile.service";
 import { launchMatch } from "./launchMatch";
 
 export interface ManualMatchInput {
   workspaceId: string;
-  cohortId: string | null;
+  cohortId: string;
   mentorSlackId: string;
   menteeSlackId: string;
   pairingNote: string;
@@ -31,17 +30,15 @@ export async function validateManualMatch(client: WebClient, input: ManualMatchI
   if (mentorInfo.user?.is_bot || mentorInfo.user?.deleted) return { field: "mentor", message: "Pick a person, not a bot or deactivated account." };
   if (menteeInfo.user?.is_bot || menteeInfo.user?.deleted) return { field: "mentee", message: "Pick a person, not a bot or deactivated account." };
 
-  if (input.cohortId) {
-    const cohort = await getCohort(input.cohortId);
-    if (!cohort || !cohort.isActive || cohort.workspaceId !== input.workspaceId) {
-      return { field: "cohort", message: "That cohort is no longer active." };
-    }
-    if (designatedMentees(cohort).includes(input.mentorSlackId)) {
-      return { field: "mentor", message: `This person is a designated Mentee in ${cohort.name}, so they can't mentor here.` };
-    }
-    if (designatedMentors(cohort).includes(input.menteeSlackId)) {
-      return { field: "mentee", message: `This person is a designated Mentor in ${cohort.name}, so they can't be a mentee here.` };
-    }
+  const cohort = input.cohortId ? await getCohort(input.cohortId) : null;
+  if (!cohort || !cohort.isActive || cohort.workspaceId !== input.workspaceId) {
+    return { field: "cohort", message: "Pick an active cohort." };
+  }
+  if (designatedMentees(cohort).includes(input.mentorSlackId)) {
+    return { field: "mentor", message: `This person is a designated Mentee in ${cohort.name}, so they can't mentor here.` };
+  }
+  if (designatedMentors(cohort).includes(input.menteeSlackId)) {
+    return { field: "mentee", message: `This person is a designated Mentor in ${cohort.name}, so they can't be a mentee here.` };
   }
 
   const [mentor, mentee] = await Promise.all([
@@ -52,11 +49,11 @@ export async function validateManualMatch(client: WebClient, input: ManualMatchI
     return { field: "mentee", message: "These two are already in an active mentorship together." };
   }
   if (mentee) {
-    const existing = await findActiveMenteeMatchInScope(mentee.id, input.cohortId);
+    const existing = await findActiveMenteeMatchInCohort(mentee.id, input.cohortId);
     if (existing) {
       return {
         field: "mentee",
-        message: `${mentee.displayName} already has an active mentor (${existing.mentor.displayName}) in this ${input.cohortId ? "cohort" : "pool"}.`,
+        message: `${mentee.displayName} already has an active mentor (${existing.mentor.displayName}) in ${cohort.name}.`,
       };
     }
   }
@@ -68,19 +65,19 @@ export async function validateManualMatch(client: WebClient, input: ManualMatchI
  * who haven't set one up. Admins can override capacity and past-pairing rules.
  */
 export async function createManualMatch(client: WebClient, input: ManualMatchInput) {
-  const org = await getOrCreateOrg(input.workspaceId);
-  const cohort = input.cohortId ? await getCohort(input.cohortId) : null;
+  const cohort = await getCohort(input.cohortId);
+  if (!cohort) throw new Error(`Cohort ${input.cohortId} not found`);
 
   const mentor = await ensureProfile(client, input.workspaceId, input.mentorSlackId, "MENTOR");
   const mentee = await ensureProfile(client, input.workspaceId, input.menteeSlackId, "MENTEE");
 
   const match = await createMatch({
     workspaceId: input.workspaceId,
-    cohortId: cohort?.id ?? null,
+    cohortId: cohort.id,
     mentorId: mentor.id,
     menteeId: mentee.id,
     matchedTopics: sharedTopics(parseTopics(mentor.topics), parseTopics(mentee.topics)),
-    endsAt: programEndsAt(cohort ?? org, new Date()),
+    endsAt: programEndsAt(cohort, new Date()),
     pairingNote: input.pairingNote.trim() || null,
     createdBySlackId: input.createdBySlackId,
   });

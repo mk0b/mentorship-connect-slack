@@ -114,3 +114,28 @@ export async function applyRoleLocks(workspaceId: string, slackUserIds: string[]
     await prisma.userProfile.updateMany({ where: { workspaceId, slackUserId }, data: { role: lock.role } });
   }
 }
+
+/**
+ * Active cohorts this person belongs to (their channel membership), for App Home.
+ * One paginated users.conversations call instead of one conversations.members call per cohort.
+ * With a bot token this lists public channels plus private channels the bot shares, which
+ * covers every cohort, since the bot is a member of all of them.
+ */
+export async function cohortsForUser(client: WebClient, workspaceId: string, slackUserId: string): Promise<Cohort[]> {
+  const cohorts = await listActiveCohorts(workspaceId);
+  if (!cohorts.length) return [];
+  const mine = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const res = await client.users.conversations({
+      user: slackUserId,
+      types: "public_channel,private_channel",
+      exclude_archived: true,
+      limit: 200,
+      cursor,
+    });
+    for (const ch of res.channels ?? []) if (ch.id) mine.add(ch.id);
+    cursor = res.response_metadata?.next_cursor || undefined;
+  } while (cursor);
+  return cohorts.filter((c) => mine.has(c.channelId) || parseStringArray(c.demoMemberIds).includes(slackUserId));
+}

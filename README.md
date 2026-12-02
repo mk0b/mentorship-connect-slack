@@ -44,16 +44,19 @@ To see a real 3-way group DM, invite a second account to the sandbox and set it 
 
 ## Channel cohorts & manual matching
 
+**Every program is a channel.** Mentorship Connect only runs mentorship inside Slack channels the bot has been invited to. There's no implicit workspace-wide pool. For an open, company-wide program, create a public channel like `#mentorship` and invite the bot.
+
 **Cohorts.** Invite the bot to a channel (`/invite @Mentorship Connect`) and that channel becomes a cohort.
 - The bot posts a welcome card with **Set Up My Profile** and **Configure Cohort (Admin)** buttons.
-- Admins can set the cohort's name, cycle length, matching mode and active status.
-- Cohort matching only pairs people who are **currently in the channel**.
+- Admins can set the cohort's name, duration (weeks or a fixed end date), matching mode, role pre-assignment and active status.
+- Cohort matching only pairs people who are **currently in the channel**. Someone who isn't in any cohort channel is never matched.
 - Profiles are shared across the workspace, so one profile works for every program.
-- A mentee can have one active mentor per program: the general pool plus each cohort.
-- A mentor's `maxMentees` limit is shared across all programs.
-- People who've been matched once are never auto-matched again, in any program.
+- A mentee can have one active mentor per cohort.
+- A mentor's `maxMentees` limit is shared across all cohorts.
+- People who've been matched once are never auto-matched again, in any cohort.
+- App Home shows everyone the program channels they belong to, or how to join one.
 
-**Matching modes**, set per cohort and for the general pool:
+**Matching modes**, set per cohort:
 - `AUTO`: weekly on match day, or on demand with **⚡ Match Cohort Now** / **Run Auto-Match Now**.
 - `MANUAL`: admins pair people with **🤝 Create Manual Match**.
 - `BROWSE`: coming in V2.

@@ -38,7 +38,7 @@ export function createMatch(input: {
   matchedTopics: string[];
   /** Usually programEndsAt(program, startedAt). */
   endsAt: Date;
-  cohortId?: string | null;
+  cohortId: string;
   pairingNote?: string | null;
   createdBySlackId?: string | null;
   startedAt?: Date;
@@ -47,7 +47,7 @@ export function createMatch(input: {
   return prisma.match.create({
     data: {
       workspaceId: input.workspaceId,
-      cohortId: input.cohortId ?? null,
+      cohortId: input.cohortId,
       mentorId: input.mentorId,
       menteeId: input.menteeId,
       matchedTopics: input.matchedTopics,
@@ -104,8 +104,8 @@ export function findActivePair(mentorId: string, menteeId: string) {
   return prisma.match.findFirst({ where: { mentorId, menteeId, status: "ACTIVE" } });
 }
 
-/** ACTIVE match where this person is the mentee within the given scope (cohort or general pool). */
-export function findActiveMenteeMatchInScope(menteeId: string, cohortId: string | null) {
+/** ACTIVE match where this person is the mentee within the given cohort. */
+export function findActiveMenteeMatchInCohort(menteeId: string, cohortId: string) {
   return prisma.match.findFirst({ where: { menteeId, cohortId, status: "ACTIVE" }, include: withPeople });
 }
 
@@ -117,12 +117,12 @@ export function setMainGoal(matchId: string, goal: string, bySlackId: string) {
   });
 }
 
-export function countActiveMatchesInScope(workspaceId: string, cohortId: string | null) {
+export function countActiveMatchesInCohort(workspaceId: string, cohortId: string) {
   return prisma.match.count({ where: { workspaceId, cohortId, status: "ACTIVE" } });
 }
 
-/** Move every ACTIVE match in a program to a new end date. Returns the matches that actually changed. */
-export async function moveActiveMatchEnds(workspaceId: string, cohortId: string | null, endsAt: Date) {
+/** Move every ACTIVE match in a cohort to a new end date. Returns the matches that actually changed. */
+export async function moveActiveMatchEnds(workspaceId: string, cohortId: string, endsAt: Date) {
   const matches = await prisma.match.findMany({
     where: { workspaceId, cohortId, status: "ACTIVE", NOT: { endsAt } },
     include: withPeople,

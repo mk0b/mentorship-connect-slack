@@ -5,7 +5,6 @@ import { programEndsAt } from "../lib/time";
 import { parseTopics } from "../lib/topics";
 import { cohortMemberIds, designatedMentees, designatedMentors, getCohort, markCohortMatchRun } from "../services/cohort.service";
 import { createMatch, pairHistory } from "../services/match.service";
-import { getOrCreateOrg, markMatchRun } from "../services/orgConfig.service";
 import { pairKey, runEngine, type EngineCandidate } from "./engine";
 import { launchMatch } from "./launchMatch";
 
@@ -17,78 +16,73 @@ export interface MatchRunSummary {
 }
 
 export interface RunMatchingOptions {
-  /** Match only members of this cohort's channel. Omit for the general workspace pool. */
-  cohortId?: string;
+  /** The channel cohort to match. Every program is a cohort; there is no workspace-wide pool. */
+  cohortId: string;
   now?: Date;
 }
 
-// One run per workspace at a time: mentor capacity is shared across all scopes,
+// One run per workspace at a time: mentor capacity is shared across cohorts,
 // so concurrent runs (button click + cron, or two cohorts) could overbook a mentor.
 const running = new Set<string>();
 
-export async function runMatching(client: WebClient, workspaceId: string, opts: RunMatchingOptions = {}): Promise<MatchRunSummary> {
+export async function runMatching(client: WebClient, workspaceId: string, opts: RunMatchingOptions): Promise<MatchRunSummary> {
   if (running.has(workspaceId)) {
     return { scopeName: "", created: [], unmatchedMentees: [], errors: ["Another matching run is in progress. Try again in a moment."] };
   }
   running.add(workspaceId);
   try {
-    return await doRun(client, workspaceId, opts.cohortId ?? null, opts.now ?? new Date());
+    return await doRun(client, workspaceId, opts.cohortId, opts.now ?? new Date());
   } finally {
     running.delete(workspaceId);
   }
 }
 
-async function doRun(client: WebClient, workspaceId: string, cohortId: string | null, now: Date): Promise<MatchRunSummary> {
-  const org = await getOrCreateOrg(workspaceId);
-  const cohort = cohortId ? await getCohort(cohortId) : null;
-  const scopeName = cohort ? `#${cohort.name}` : "General workspace pool";
-  const summary: MatchRunSummary = { scopeName, created: [], unmatchedMentees: [], errors: [] };
+async function doRun(client: WebClient, workspaceId: string, cohortId: string, now: Date): Promise<MatchRunSummary> {
+  const cohort = await getCohort(cohortId);
+  const summary: MatchRunSummary = { scopeName: cohort?.name ?? "Unknown cohort", created: [], unmatchedMentees: [], errors: [] };
 
-  if (cohortId && (!cohort || cohort.workspaceId !== workspaceId)) {
+  if (!cohort || cohort.workspaceId !== workspaceId) {
     summary.errors.push("Cohort not found.");
     return summary;
   }
-  if (cohort && !cohort.isActive) {
-    summary.errors.push(`${scopeName} is inactive.`);
+  if (!cohort.isActive) {
+    summary.errors.push(`${cohort.name} is inactive.`);
     return summary;
   }
-  const mode = cohort?.matchingMode ?? org.matchingMode;
-  if (mode !== "AUTO") {
-    summary.errors.push(`${scopeName} uses ${mode} matching. Use "Create Manual Match" instead.`);
+  if (cohort.matchingMode !== "AUTO") {
+    summary.errors.push(`${cohort.name} uses ${cohort.matchingMode} matching. Use "Create Manual Match" instead.`);
     return summary;
   }
 
-  // Cohort scope: only people currently in the channel (plus seeded demo members).
-  let members: Set<string> | null = null;
-  if (cohort) {
-    try {
-      members = await cohortMemberIds(client, cohort);
-    } catch (err) {
-      summary.errors.push(`Couldn't read members of ${scopeName}: ${(err as Error).message}`);
-      return summary;
-    }
+  // Only people currently in the cohort's channel (plus seeded demo members).
+  let members: Set<string>;
+  try {
+    members = await cohortMemberIds(client, cohort);
+  } catch (err) {
+    summary.errors.push(`Couldn't read members of ${cohort.name}: ${(err as Error).message}`);
+    return summary;
   }
 
   const profiles = await prisma.userProfile.findMany({
-    where: { workspaceId, ...(members ? { slackUserId: { in: [...members] } } : {}) },
+    where: { workspaceId, slackUserId: { in: [...members] } },
     include: {
-      // Mentor capacity is global across all programs…
+      // Mentor capacity is shared across all cohorts…
       mentorMatches: { where: { status: "ACTIVE" }, select: { id: true } },
-      // …but a mentee may have one active mentor per scope.
+      // …but a mentee may have one active mentor per cohort.
       menteeMatches: { where: { status: "ACTIVE", cohortId }, select: { id: true } },
     },
   });
   const byId = new Map(profiles.map((p) => [p.id, p]));
 
   // Pre-assigned cohort roles win over the profile role inside this cohort.
-  const forcedMentees = new Set(cohort ? designatedMentees(cohort) : []);
-  const forcedMentors = new Set(cohort ? designatedMentors(cohort) : []);
-  const roleInScope = (p: (typeof profiles)[number]) =>
+  const forcedMentees = new Set(designatedMentees(cohort));
+  const forcedMentors = new Set(designatedMentors(cohort));
+  const roleInCohort = (p: (typeof profiles)[number]) =>
     forcedMentees.has(p.slackUserId) ? "MENTEE" : forcedMentors.has(p.slackUserId) ? "MENTOR" : p.role;
 
   const candidates: EngineCandidate[] = profiles.map((p) => ({
     id: p.id,
-    role: roleInScope(p),
+    role: roleInCohort(p),
     topics: parseTopics(p.topics),
     maxMentees: p.maxMentees,
     isActive: p.isActive,
@@ -108,7 +102,7 @@ async function doRun(client: WebClient, workspaceId: string, cohortId: string | 
       mentorId: pair.mentorId,
       menteeId: pair.menteeId,
       matchedTopics: pair.sharedTopics,
-      endsAt: programEndsAt(cohort ?? org, now),
+      endsAt: programEndsAt(cohort, now),
       startedAt: now,
     });
     const { delivered, error } = await launchMatch(client, match);
@@ -122,8 +116,7 @@ async function doRun(client: WebClient, workspaceId: string, cohortId: string | 
     });
   }
 
-  if (cohort) await markCohortMatchRun(cohort.id, now);
-  else await markMatchRun(workspaceId, now);
-  log.info(`Matching ${scopeName} (${workspaceId}): ${summary.created.length} created, ${summary.unmatchedMentees.length} unmatched`);
+  await markCohortMatchRun(cohort.id, now);
+  log.info(`Matching ${cohort.name} (${workspaceId}): ${summary.created.length} created, ${summary.unmatchedMentees.length} unmatched`);
   return summary;
 }

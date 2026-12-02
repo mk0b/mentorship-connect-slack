@@ -4,17 +4,16 @@ import type { Role } from "../../generated/prisma/client";
 import { postToMatch } from "../../services/delivery.service";
 import { getMatch, isParticipant, moveActiveMatchEnds, setMainGoal } from "../../services/match.service";
 import { endOfLocalDay } from "../../lib/time";
-import { APPLY_END_VALUE, buildSettingsSavedView, type SettingsTarget } from "../blocks/cohortModal";
+import { APPLY_END_VALUE, buildSettingsSavedView } from "../blocks/cohortModal";
 import { createNote } from "../../services/notes.service";
 import { createManualMatch, validateManualMatch } from "../../matching/manualMatch";
 import { applyRoleLocks, getCohort, roleLockFor, updateCohort } from "../../services/cohort.service";
-import { updateOrgSettings } from "../../services/orgConfig.service";
 import { getProfile, updateProfile } from "../../services/profile.service";
 import { endDateChangedMessage, goalUpdatedMessage, noteCardMessage } from "../blocks/messages";
 import { refreshCohortCard } from "../cohortCard";
 import { parseStringArray } from "../../lib/topics";
 import type { NoteModalMeta } from "../blocks/noteModal";
-import { GENERAL_POOL, IDS } from "../ids";
+import { IDS } from "../ids";
 import { publishHome } from "../publishHome";
 import { teamIdOf } from "./util";
 
@@ -77,7 +76,7 @@ export function registerViews(app: App) {
 }
 
 export function registerAdminViews(app: App) {
-  // Cohort settings, or general pool settings when private_metadata === GENERAL_POOL.
+  // Configure Cohort (private_metadata = cohortId). Every program is a channel cohort.
   app.view(IDS.views.cohort, async ({ ack, view, body, client, context }) => {
     const C = IDS.cohort;
     const v = view.state.values;
@@ -85,7 +84,6 @@ export function registerAdminViews(app: App) {
     const cycleWeeks = Number(v[C.cycleWeeks]?.[C.cycleWeeks]?.value ?? 0);
     const mode = v[C.mode]?.[C.mode]?.selected_option?.value;
     const matchingMode = mode === "MANUAL" ? "MANUAL" : "AUTO";
-    const isGeneral = view.private_metadata === GENERAL_POOL;
     const name = (v[C.name]?.[C.name]?.value ?? "").trim().replace(/^#/, "");
     const menteeIds = v[C.mentees]?.[C.mentees]?.selected_users ?? [];
     const mentorIds = v[C.mentors]?.[C.mentors]?.selected_users ?? [];
@@ -98,7 +96,7 @@ export function registerAdminViews(app: App) {
     if (!Number.isInteger(cycleWeeks) || cycleWeeks < 1 || cycleWeeks > 52) errors[C.cycleWeeks] = "Enter a number of weeks from 1 to 52.";
     if (useEndDate && !pickedDate) errors[C.endDate] = "Pick an end date, or switch to “for a number of weeks”.";
     else if (endDate && endDate.getTime() <= Date.now()) errors[C.endDate] = "The end date must be in the future.";
-    if (!isGeneral && !name) errors[C.name] = "Give the cohort a name.";
+    if (!name) errors[C.name] = "Give the cohort a name.";
     const inBoth = menteeIds.filter((id) => mentorIds.includes(id));
     if (inBoth.length) errors[C.mentors] = `${inBoth.map((id) => `<@${id}>`).join(", ")} can't be both a designated mentee and mentor.`;
     if (Object.keys(errors).length) {
@@ -114,46 +112,33 @@ export function registerAdminViews(app: App) {
 
     // Save first (fast DB writes), then swap the form for a "Saved" view with next actions,
     // then do the slower Slack work (notices, card refresh, Home refresh) after acking.
-    let target: SettingsTarget;
-    let cohortId: string | null = null;
-    if (isGeneral) {
-      target = { kind: "general", org: await updateOrgSettings(workspaceId, { cycleWeeks, endDate, matchingMode }) };
-    } else {
-      const cohort = await getCohort(view.private_metadata);
-      if (!cohort || cohort.workspaceId !== workspaceId) {
-        await ack({ response_action: "errors", errors: { [C.name]: "This cohort no longer exists." } });
-        return;
-      }
-      const isActive = v[C.status]?.[C.status]?.selected_option?.value !== "inactive";
-      // Keep seeded demo designations (they can't be shown in the user pickers).
-      const keepDemo = (ids: unknown) => parseStringArray(ids).filter((id) => id.startsWith("UDEMO"));
-      cohortId = cohort.id;
-      target = {
-        kind: "cohort",
-        cohort: await updateCohort(cohort.id, {
-          name,
-          cycleWeeks,
-          endDate,
-          matchingMode,
-          isActive,
-          designatedMenteeIds: [...menteeIds, ...keepDemo(cohort.designatedMenteeIds)],
-          designatedMentorIds: [...mentorIds, ...keepDemo(cohort.designatedMentorIds)],
-        }),
-      };
+    const existing = await getCohort(view.private_metadata);
+    if (!existing || existing.workspaceId !== workspaceId) {
+      await ack({ response_action: "errors", errors: { [C.name]: "This cohort no longer exists." } });
+      return;
     }
+    const isActive = v[C.status]?.[C.status]?.selected_option?.value !== "inactive";
+    // Keep seeded demo designations (they can't be shown in the user pickers).
+    const keepDemo = (ids: unknown) => parseStringArray(ids).filter((id) => id.startsWith("UDEMO"));
+    const cohort = await updateCohort(existing.id, {
+      name,
+      cycleWeeks,
+      endDate,
+      matchingMode,
+      isActive,
+      designatedMenteeIds: [...menteeIds, ...keepDemo(existing.designatedMenteeIds)],
+      designatedMentorIds: [...mentorIds, ...keepDemo(existing.designatedMentorIds)],
+    });
 
-    // Optionally move active matches in this program to the new end date.
-    const moved = endDate && applyToActive ? await moveActiveMatchEnds(workspaceId, cohortId, endDate) : [];
-    await ack({ response_action: "update", view: buildSettingsSavedView(target, { movedMatches: moved.length }) });
+    // Optionally move this cohort's active matches to the new end date.
+    const moved = endDate && applyToActive ? await moveActiveMatchEnds(workspaceId, cohort.id, endDate) : [];
+    await ack({ response_action: "update", view: buildSettingsSavedView(cohort, { movedMatches: moved.length }) });
 
-    const programName = target.kind === "cohort" ? target.cohort.name : "General Pool";
     for (const match of moved) {
-      await postToMatch(client, match, endDateChangedMessage(programName, match.endsAt)).catch(() => undefined);
+      await postToMatch(client, match, endDateChangedMessage(cohort.name, match.endsAt)).catch(() => undefined);
     }
-    if (target.kind === "cohort") {
-      await applyRoleLocks(workspaceId, [...menteeIds, ...mentorIds]);
-      await refreshCohortCard(client, target.cohort);
-    }
+    await applyRoleLocks(workspaceId, [...menteeIds, ...mentorIds]);
+    await refreshCohortCard(client, cohort);
     await publishHome(client, workspaceId, body.user.id);
   });
 
@@ -187,10 +172,9 @@ export function registerAdminViews(app: App) {
     const M = IDS.manual;
     const v = view.state.values;
     const workspaceId = teamIdOf(context, body);
-    const cohortValue = v[M.cohort]?.[M.cohort]?.selected_option?.value ?? GENERAL_POOL;
     const input = {
       workspaceId,
-      cohortId: cohortValue === GENERAL_POOL ? null : cohortValue,
+      cohortId: v[M.cohort]?.[M.cohort]?.selected_option?.value ?? "",
       mentorSlackId: v[M.mentor]?.[M.mentor]?.selected_user ?? "",
       menteeSlackId: v[M.mentee]?.[M.mentee]?.selected_user ?? "",
       pairingNote: v[M.note]?.[M.note]?.value ?? "",

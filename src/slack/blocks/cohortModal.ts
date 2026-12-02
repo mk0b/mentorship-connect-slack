@@ -1,8 +1,7 @@
 import type { KnownBlock, PlainTextOption, View } from "@slack/types";
 import { designatedMentees, designatedMentors, type Cohort } from "../../services/cohort.service";
-import type { Org } from "../../services/orgConfig.service";
 import { toYmd } from "../../lib/time";
-import { GENERAL_POOL, IDS } from "../ids";
+import { IDS } from "../ids";
 import { context, plain, programLengthText, section } from "./common";
 
 const modeOptions: PlainTextOption[] = [
@@ -24,27 +23,22 @@ const applyEndOption = (n: number): PlainTextOption => ({
   value: APPLY_END_VALUE,
 });
 
-export type SettingsTarget = { kind: "cohort"; cohort: Cohort } | { kind: "general"; org: Org };
-
 /**
- * Settings modal for a cohort, or for the general workspace pool (mode + duration only).
- * `activeMatches` (in this program) controls whether the "move active matches" option is shown.
+ * Configure Cohort modal. Every mentorship program is a channel cohort.
+ * `activeMatches` (in this cohort) controls whether the "move active matches" option is shown.
  */
-export function buildSettingsModal(target: SettingsTarget, activeMatches = 0): View {
+export function buildSettingsModal(cohort: Cohort, activeMatches = 0): View {
   const C = IDS.cohort;
-  const current = target.kind === "cohort" ? target.cohort : target.org;
-  const blocks: KnownBlock[] = [];
-
-  if (target.kind === "cohort") {
-    blocks.push(context(`Channel: <#${target.cohort.channelId}>`), {
+  const current = cohort;
+  const blocks: KnownBlock[] = [
+    context(`Channel: <#${cohort.channelId}>`),
+    {
       type: "input",
       block_id: C.name,
       label: plain("Cohort name"),
-      element: { type: "plain_text_input", action_id: C.name, initial_value: target.cohort.name, max_length: 80 },
-    });
-  } else {
-    blocks.push(context("Applies to matching across the whole workspace (outside channel cohorts)."));
-  }
+      element: { type: "plain_text_input", action_id: C.name, initial_value: cohort.name, max_length: 80 },
+    },
+  ];
 
   // Cycle duration: a number of weeks, or a fixed end date. A Slack datepicker can't be
   // cleared once set, so an explicit choice decides which one applies.
@@ -121,64 +115,63 @@ export function buildSettingsModal(target: SettingsTarget, activeMatches = 0): V
     context("🔒 *Browse & Request* (mentees pick from a mentor directory): _coming in V2_"),
   );
 
-  if (target.kind === "cohort") {
-    // Seeded demo ids aren't real Slack users and would make Slack reject the modal.
-    const real = (ids: string[]) => ids.filter((id) => !id.startsWith("UDEMO"));
-    const mentees = real(designatedMentees(target.cohort));
-    const mentors = real(designatedMentors(target.cohort));
-    blocks.push(
-      { type: "divider" },
-      {
-        type: "section",
-        text: {
-          type: "mrkdwn",
-          text: "*Role pre-assignment (optional)*\nPeople listed here get their role locked when they set up their profile. For example, interns can't sign up as mentors. Leave both empty to let everyone choose.",
-        },
+  // Role pre-assignment + status
+  // Seeded demo ids aren't real Slack users and would make Slack reject the modal.
+  const real = (ids: string[]) => ids.filter((id) => !id.startsWith("UDEMO"));
+  const mentees = real(designatedMentees(cohort));
+  const mentors = real(designatedMentors(cohort));
+  blocks.push(
+    { type: "divider" },
+    {
+      type: "section",
+      text: {
+        type: "mrkdwn",
+        text: "*Role pre-assignment (optional)*\nPeople listed here get their role locked when they set up their profile. For example, interns can't sign up as mentors. Leave both empty to let everyone choose.",
       },
-      {
-        type: "input",
-        block_id: C.mentees,
-        optional: true,
-        label: plain("🌱 Designated Mentees (Optional)"),
-        element: {
-          type: "multi_users_select",
-          action_id: C.mentees,
-          placeholder: plain("e.g. this summer's interns"),
-          ...(mentees.length ? { initial_users: mentees } : {}),
-        },
-      },
-      {
-        type: "input",
-        block_id: C.mentors,
-        optional: true,
-        label: plain("🧭 Designated Mentors (Optional)"),
-        element: {
-          type: "multi_users_select",
-          action_id: C.mentors,
-          placeholder: plain("e.g. employee volunteers"),
-          ...(mentors.length ? { initial_users: mentors } : {}),
-        },
-      },
-      { type: "divider" },
-    );
-    blocks.push({
+    },
+    {
       type: "input",
-      block_id: C.status,
-      label: plain("Status"),
+      block_id: C.mentees,
+      optional: true,
+      label: plain("🌱 Designated Mentees (Optional)"),
       element: {
-        type: "radio_buttons",
-        action_id: C.status,
-        options: statusOptions,
-        initial_option: statusOptions[target.cohort.isActive ? 0 : 1],
+        type: "multi_users_select",
+        action_id: C.mentees,
+        placeholder: plain("e.g. this summer's interns"),
+        ...(mentees.length ? { initial_users: mentees } : {}),
       },
-    });
-  }
+    },
+    {
+      type: "input",
+      block_id: C.mentors,
+      optional: true,
+      label: plain("🧭 Designated Mentors (Optional)"),
+      element: {
+        type: "multi_users_select",
+        action_id: C.mentors,
+        placeholder: plain("e.g. employee volunteers"),
+        ...(mentors.length ? { initial_users: mentors } : {}),
+      },
+    },
+    { type: "divider" },
+  );
+  blocks.push({
+    type: "input",
+    block_id: C.status,
+    label: plain("Status"),
+    element: {
+      type: "radio_buttons",
+      action_id: C.status,
+      options: statusOptions,
+      initial_option: statusOptions[cohort.isActive ? 0 : 1],
+    },
+  });
 
   return {
     type: "modal",
     callback_id: IDS.views.cohort,
-    private_metadata: target.kind === "cohort" ? target.cohort.id : GENERAL_POOL,
-    title: plain(target.kind === "cohort" ? "Configure Cohort" : "General Pool Settings"),
+    private_metadata: cohort.id,
+    title: plain("Configure Cohort"),
     submit: plain("Save"),
     close: plain("Cancel"),
     blocks,
@@ -189,14 +182,11 @@ export function buildSettingsModal(target: SettingsTarget, activeMatches = 0): V
  * Shown in place of the settings form after saving, so admins can act on the program
  * immediately instead of going back to App Home.
  */
-export function buildSettingsSavedView(
-  target: SettingsTarget,
-  outcome: { movedMatches: number; notes?: string[] },
-): View {
-  const program = target.kind === "cohort" ? target.cohort : target.org;
-  const name = target.kind === "cohort" ? target.cohort.name : "General Workspace Pool";
-  const scopeValue = target.kind === "cohort" ? target.cohort.id : GENERAL_POOL;
-  const isActive = target.kind === "general" || target.cohort.isActive;
+export function buildSettingsSavedView(cohort: Cohort, outcome: { movedMatches: number; notes?: string[] }): View {
+  const program = cohort;
+  const name = cohort.name;
+  const scopeValue = cohort.id;
+  const isActive = cohort.isActive;
   const blocks: KnownBlock[] = [
     section(`✅ *${name}* saved.`),
     context(
@@ -225,7 +215,7 @@ export function buildSettingsSavedView(
   return {
     type: "modal",
     callback_id: IDS.views.cohortSaved,
-    title: plain(target.kind === "cohort" ? "Configure Cohort" : "General Pool Settings"),
+    title: plain("Configure Cohort"),
     close: plain("Done"),
     blocks,
   };

@@ -14,16 +14,14 @@ import { processCheckins } from "./checkins";
 
 const dueToday = (lastRun: Date | null, now: Date) => !lastRun || !isSameLocalDay(lastRun, now);
 
-/** One scheduler pass: weekly auto-matching (general pool + AUTO cohorts) on match day, then check-ins. */
+/** One scheduler pass: weekly auto-matching of active AUTO cohorts on match day, then check-ins. */
 export async function runTick(client: WebClient, now = new Date()) {
   log.info(`Scheduler tick @ ${now.toString()}`);
   for (const org of await listOrgs()) {
     try {
       if (isMatchDay(org.matchDayOfWeek, now)) {
+        // Channel cohorts are the only programs; there is no workspace-wide pool.
         const summaries: MatchRunSummary[] = [];
-        if (org.matchingMode === "AUTO" && dueToday(org.lastMatchRunAt, now)) {
-          summaries.push(await runMatching(client, org.workspaceId, { now }));
-        }
         for (const cohort of await listActiveCohorts(org.workspaceId)) {
           if (cohort.matchingMode === "AUTO" && dueToday(cohort.lastMatchRunAt, now)) {
             summaries.push(await runMatching(client, org.workspaceId, { cohortId: cohort.id, now }));

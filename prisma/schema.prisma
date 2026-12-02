@@ -36,17 +36,15 @@ enum CheckinKind {
   WRAPUP
 }
 
+// Workspace-wide schedule only. Every mentorship program is a channel Cohort
+// (there is no implicit workspace-wide pool), so mode/length/end date live on Cohort.
 model OrgConfig {
-  id                    String       @id @default(cuid())
-  workspaceId           String       @unique // Slack team_id
-  matchingMode          MatchingMode @default(AUTO)
-  cycleWeeks            Int          @default(8)
-  endDate               DateTime? // when set (and in the future), new general-pool matches end on this date instead of after cycleWeeks
-  matchDayOfWeek        Int          @default(1) // 0=Sun … 6=Sat
-  checkinFrequencyWeeks Int          @default(2)
-  lastMatchRunAt        DateTime?
-  createdAt             DateTime     @default(now())
-  updatedAt             DateTime     @updatedAt
+  id                    String   @id @default(cuid())
+  workspaceId           String   @unique // Slack team_id
+  matchDayOfWeek        Int      @default(1) // 0=Sun … 6=Sat: weekly auto-match day for AUTO cohorts
+  checkinFrequencyWeeks Int      @default(2)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   users   UserProfile[]
   matches Match[]
@@ -106,7 +104,7 @@ model Cohort {
 model Match {
   id               String      @id @default(cuid())
   workspaceId      String
-  cohortId         String? // null = general workspace pool
+  cohortId         String // every match belongs to a channel cohort
   mentorId         String
   menteeId         String
   channelId        String? // 3-way MPIM id (or 1:1 DM for demo matches); null if nothing could be opened
@@ -124,7 +122,7 @@ model Match {
   updatedAt        DateTime    @updatedAt
 
   org      OrgConfig     @relation(fields: [workspaceId], references: [workspaceId])
-  cohort   Cohort?       @relation(fields: [cohortId], references: [id], onDelete: SetNull)
+  cohort   Cohort        @relation(fields: [cohortId], references: [id]) // cohorts are deactivated, never deleted
   mentor   UserProfile   @relation("MentorMatches", fields: [mentorId], references: [id])
   mentee   UserProfile   @relation("MenteeMatches", fields: [menteeId], references: [id])
   notes    SessionNote[]

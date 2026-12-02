@@ -43,7 +43,7 @@ export function welcomeMessage(match: MatchWithPeople, opts: { demoPartnerName?:
       context(`🧪 *Demo match* with *${opts.demoPartnerName}*, a seeded profile. In a real workspace this would be a 3-way group DM.`),
     );
   }
-  const program = match.cohort ? ` for the *<#${match.cohort.channelId}>* mentorship cohort` : "";
+  const program = ` for the *<#${match.cohort.channelId}>* mentorship cohort`;
   blocks.push(
     header("🎉 You've been matched!"),
     section(
@@ -70,7 +70,7 @@ export function welcomeMessage(match: MatchWithPeople, opts: { demoPartnerName?:
       ],
     },
   );
-  const where = match.cohort ? ` (#${match.cohort.name})` : "";
+  const where = ` (${match.cohort.name})`;
   return { text: `You've been matched${where}: ${match.mentor.displayName} ↔ ${match.mentee.displayName}`, blocks };
 }
 

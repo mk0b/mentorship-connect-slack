@@ -1,15 +1,13 @@
 import type { PlainTextOption, View } from "@slack/types";
 import type { Cohort } from "../../services/cohort.service";
-import { GENERAL_POOL, IDS } from "../ids";
+import { IDS } from "../ids";
 import { context, plain } from "./common";
 
 export function buildManualMatchModal(cohorts: Cohort[], selectedCohortId: string | null): View {
   const M = IDS.manual;
-  const options: PlainTextOption[] = [
-    { text: plain("🌐 General workspace pool"), value: GENERAL_POOL },
-    ...cohorts.map((c) => ({ text: plain(`# ${c.name}`.slice(0, 75)), value: c.id })),
-  ];
-  const initial = options.find((o) => o.value === (selectedCohortId ?? GENERAL_POOL)) ?? options[0];
+  // Every program is a channel cohort; callers only open this when at least one is active.
+  const options: PlainTextOption[] = cohorts.map((c) => ({ text: plain(`🎓 ${c.name}`.slice(0, 75)), value: c.id }));
+  const initial = options.find((o) => o.value === selectedCohortId);
 
   return {
     type: "modal",
@@ -21,8 +19,14 @@ export function buildManualMatchModal(cohorts: Cohort[], selectedCohortId: strin
       {
         type: "input",
         block_id: M.cohort,
-        label: plain("Program"),
-        element: { type: "static_select", action_id: M.cohort, options, initial_option: initial },
+        label: plain("Cohort"),
+        element: {
+          type: "static_select",
+          action_id: M.cohort,
+          placeholder: plain("Choose the cohort"),
+          options,
+          ...(initial ? { initial_option: initial } : {}),
+        },
       },
       {
         type: "input",

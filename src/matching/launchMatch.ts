@@ -25,12 +25,11 @@ export async function launchMatch(client: WebClient, match: MatchWithPeople): Pr
 
 /**
  * Group DMs can't be renamed, so give the conversation a clear topic header instead:
- * "Mentorship: Priya Shah & Alex Kim • Summer Interns 2026". Best effort: a failure
+ * "Mentorship: Priya Shah & Alex Kim • Summer Interns 2026" (every match belongs to a cohort). Best effort: a failure
  * (e.g. missing mpim:write.topic scope) never blocks the match.
  */
 async function setMatchTopic(client: WebClient, channelId: string, match: MatchWithPeople, isDemo: boolean) {
-  const program = match.cohort?.name ?? "General Pool";
-  const topic = `Mentorship${isDemo ? " (demo)" : ""}: ${match.mentor.displayName} & ${match.mentee.displayName} • ${program}`;
+  const topic = `Mentorship${isDemo ? " (demo)" : ""}: ${match.mentor.displayName} & ${match.mentee.displayName} • ${match.cohort.name}`;
   try {
     await client.conversations.setTopic({ channel: channelId, topic: topic.slice(0, 250) });
   } catch (err) {

@@ -11,11 +11,24 @@
 - **Scheduler:** `node-cron` for scheduled matching rounds and bi-weekly mentorship prompts.
 
 ### 3. Key Product Decisions Made
+- **Strictly Channel-Scoped Programs (No Implicit Workspace-Wide Pool)**, decided Dec 2026:
+  - Mentorship Connect **only** runs mentorship programs inside Slack channels the bot has been invited to (`Cohort` channels). There is no implicit "General Workspace Pool".
+  - **Why:**
+    - **Clear opt-in:** you take part by joining a program's channel, not just by having a profile.
+    - **Privacy:** the bot only matches people within channels it was explicitly added to.
+    - **Admin control:** every program has a visible home, an owner, and its own settings (mode, duration, role pre-assignment).
+  - **Open, company-wide mentorship** is still supported: an admin creates a public channel like `#mentorship` and invites the bot.
+  - **Data model:** `Match.cohortId` is **required**. `OrgConfig` holds only the workspace-wide schedule (`matchDayOfWeek`, `checkinFrequencyWeeks`); mode, cycle length and end date live on each `Cohort`. Existing general-pool matches were removed in the migration.
+  - **Matching & scheduler:** on match day, the scheduler auto-matches only active `Cohort`s with `matchingMode === "AUTO"`. Manual matches must pick a cohort. Someone with a profile who isn't in any cohort channel is never matched.
+  - **App Home:**
+    - The *General Workspace Pool* row and *Pool Settings* modal are gone; admins manage every program as a cohort.
+    - Everyone sees **🎓 Your mentorship programs**: the active cohort channels they belong to, their role there, the mode and the duration. This comes from one `users.conversations` call.
+    - People who aren't in any program yet see a friendly onboarding message explaining how to join a program channel.
 - **Channel-Based Cohorts (Single Shared Channel):**
   - Instead of managing brittle dropdown tags for different internship programs, admins create a dedicated Slack channel (e.g., `#summer-2026-interns`), add **both Mentors and Mentees** to that single channel, and invite `@Mentorship Connect`.
   - Inviting the bot (`member_joined_channel`) automatically registers a `Cohort` record and posts an onboarding/configuration card in the channel.
   - Matching inside a cohort pulls active human members via `conversations.members` so each program stays isolated on its own schedule while building cohort community.
-  - A **Workspace-Wide General Pool** remains active alongside cohorts for anyone outside a specific program.
+  - ~~A **Workspace-Wide General Pool** remains active alongside cohorts for anyone outside a specific program.~~ *Superseded (Dec 2026) by **Strictly Channel-Scoped Programs** above. Open programs are now just public cohort channels.*
 - **Flexible Matching Modes (`AUTO` + `MANUAL` in V1, `BROWSE` in V2):**
   - **`AUTO` (Topic-Weighted Auto-Match):** Pairs active unmatched Mentees with available Mentors (under capacity, no repeat pairings) by overlapping topic score.
   - **`MANUAL` (People Team Assignment):** Allows People/HR admins to hand-pick pairs via Slack user dropdowns (`users_select`) + an optional pairing note, triggering the exact same group DM, welcome card, session notes, and check-in cadence as an auto-match.
@@ -32,18 +45,18 @@
   - Designations are about roles, not membership: cohort matching still pulls candidates from current channel members.
 - **Ongoing Facilitation & Shared Notes:**
   - Every match opens a **3-way Group DM** (Mentor + Mentee + Bot) with a tailored kickoff card.
-  - **Group DM Topic Header:** Slack group DMs (MPIMs) can't be renamed like channels, so right after opening one the bot calls `conversations.setTopic` to label it, e.g. *"Mentorship: Priya Shah & Alex Kim • Summer Interns 2026"* (or *"• General Pool"*). This needs the `mpim:write.topic` and `im:write.topic` scopes. It's best effort: if the topic can't be set, the match still launches.
+  - **Group DM Topic Header:** Slack group DMs (MPIMs) can't be renamed like channels, so right after opening one the bot calls `conversations.setTopic` to label it, e.g. *"Mentorship: Priya Shah & Alex Kim • Summer Interns 2026"*. This needs the `mpim:write.topic` and `im:write.topic` scopes. It's best effort: if the topic can't be set, the match still launches.
   - **Shared Session Notes (`/mentor-notes` + DM button):** Opens a Block Kit modal to log *Topics Discussed*, *Takeaways / Growth Wins*, and *Action Items*, posting a formatted summary card straight to their shared DM. *(The first field was renamed from "Topics to Discuss" to **"Topics Discussed"**, in both the modal and the note card, because notes are logged after a session.)*
   - **Shared "Main Goal" for the Cycle:** Each match has an optional `mainGoal`, plus who set it and when. A **🎯 Set / Update Main Goal** button appears on the kickoff card and on the App Home match card, and the kickoff card asks the pair to agree on a goal first. Either partner can set or update it in a modal. Each change posts a short confirmation in the group DM and refreshes both partners' Home tabs. The goal is shown prominently on the Home match card and repeated in every check-in prompt, which nudges pairs who haven't set one.
   - **Automated Check-Ins:** Periodic prompts tailored to their cycle stage (kickoff goal-setting, mid-cycle check-in, end-of-cycle wrap-up/renewal).
 - **Flexible Program Duration (Weeks *or* Fixed End Date):**
-  - `Cohort` and `OrgConfig` (the General Pool) both have `cycleWeeks` and an optional `endDate`. In *Configure Cohort* / *Pool Settings*, admins choose **"Mentorships run… for a number of weeks / until a fixed end date"**, with a **Cycle Length (Weeks)** input and a **Cycle End Date** `datepicker`.
+  - Each `Cohort` has `cycleWeeks` and an optional `endDate`. *(This originally also existed on `OrgConfig` for the General Pool, which has since been removed.)* In *Configure Cohort*, admins choose **"Mentorships run… for a number of weeks / until a fixed end date"**, with a **Cycle Length (Weeks)** input and a **Cycle End Date** `datepicker`.
   - We use an explicit choice instead of "date picked means date mode" because a Slack datepicker can't be cleared once a date is chosen.
   - **New matches:** `endsAt` is the fixed end date if one is set and still in the future, otherwise `startedAt + cycleWeeks`. Once a fixed date has passed, new matches fall back to weeks until an admin sets a new date.
   - **Editable anytime:** when the program has active matches, the settings modal offers **"Also move the end date of N active matches to the new end date"**, ticked by default. Pairs whose `endsAt` actually changes get a short 📅 notice in their group DM. Check-in stages (midpoint, wrap-up) adjust automatically because they're based on each match's own start and end dates.
 - **Run Auto-Match from Cohort Management:**
-  - **⚡ Run Auto-Match Now** is available wherever admins manage a cohort, so they don't have to go back to App Home: on each program's App Home row, on the cohort's **channel card** when the cohort is in `AUTO` mode (admin-only on click), and **right after saving** *Configure Cohort* / *Pool Settings*.
-  - After saving, the form is replaced by a **"✅ Saved"** view. It has **⚡ Run Auto-Match Now** for `AUTO` programs and **🤝 Create Manual Match** for `MANUAL` ones. Results appear in that same window.
+  - **⚡ Run Auto-Match Now** is available wherever admins manage a cohort, so they don't have to go back to App Home: on each program's App Home row, on the cohort's **channel card** when the cohort is in `AUTO` mode (admin-only on click), and **right after saving** *Configure Cohort*.
+  - After saving, the form is replaced by a **"✅ Saved"** view. It has **⚡ Run Auto-Match Now** for `AUTO` cohorts and **🤝 Create Manual Match** for `MANUAL` ones. Results appear in that same window.
 
 ### 4. Roadmap Parking Lot (V2 & Beyond)
 - **Browse & Request Mode:** Allow mentees to filter and request open mentors directly in App Home when `matchingMode === "BROWSE"`.
