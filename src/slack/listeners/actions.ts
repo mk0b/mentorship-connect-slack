@@ -14,11 +14,15 @@ import { completedMessage, matchResultModal, renewedMessage } from "../blocks/me
 import { buildNoteModal } from "../blocks/noteModal";
 import { buildPastNotesModal } from "../blocks/pastNotesModal";
 import { buildProfileModal } from "../blocks/profileModal";
-import { IDS } from "../ids";
+import { GENERAL_POOL, IDS } from "../ids";
 import { publishHome } from "../publishHome";
 import { teamIdOf } from "./util";
 
 type ButtonBody = BlockAction<ButtonAction>;
+
+/** Scope buttons carry a cohortId, or GENERAL_POOL for the workspace-wide pool. */
+const cohortIdFrom = (action: ButtonAction): string | null =>
+  action.value && action.value !== GENERAL_POOL ? action.value : null;
 
 /** Load the match from a button's value and make sure the clicker belongs to it. */
 async function loadOwnMatch(body: ButtonBody, action: ButtonAction) {
@@ -62,33 +66,34 @@ export function registerActions(app: App) {
 
     // Open a modal right away (trigger_id expires in 3s), then fill in results.
     const opened = await client.views.open({ trigger_id: body.trigger_id, view: matchResultModal("loading") });
-    const summary = await runMatching(client, workspaceId, { cohortId: action.value || undefined });
+    const summary = await runMatching(client, workspaceId, { cohortId: cohortIdFrom(action) ?? undefined });
     if (opened.view?.id) await client.views.update({ view_id: opened.view.id, view: matchResultModal(summary) });
     await publishHome(client, workspaceId, body.user.id);
   });
 
-  // value: cohortId to preselect, or "" for the general pool
+  // value: cohortId to preselect, or GENERAL_POOL
   app.action<ButtonBody>(IDS.actions.createManualMatch, async ({ ack, body, action, client, context }) => {
     await ack();
     const workspaceId = teamIdOf(context, body);
     if (!(await isAdmin(client, workspaceId, body.user.id))) return tell(client, body, "Only Mentorship Connect admins can create matches.");
     const cohorts = await listActiveCohorts(workspaceId);
-    await client.views.open({ trigger_id: body.trigger_id, view: buildManualMatchModal(cohorts, action.value || null) });
+    await client.views.open({ trigger_id: body.trigger_id, view: buildManualMatchModal(cohorts, cohortIdFrom(action)) });
   });
 
-  // value: cohortId, or "" for general pool settings
+  // value: cohortId, or GENERAL_POOL for general pool settings
   app.action<ButtonBody>(IDS.actions.configureCohort, async ({ ack, body, action, client, context }) => {
     await ack();
     const workspaceId = teamIdOf(context, body);
     if (!(await isAdmin(client, workspaceId, body.user.id))) {
       return tell(client, body, "Only Mentorship Connect admins can configure cohorts. Ask a workspace admin for help.");
     }
-    if (!action.value) {
+    const cohortId = cohortIdFrom(action);
+    if (!cohortId) {
       const org = await getOrCreateOrg(workspaceId);
       await client.views.open({ trigger_id: body.trigger_id, view: buildSettingsModal({ kind: "general", org }) });
       return;
     }
-    const cohort = await getCohort(action.value);
+    const cohort = await getCohort(cohortId);
     if (!cohort || cohort.workspaceId !== workspaceId) return tell(client, body, "That cohort no longer exists.");
     await client.views.open({ trigger_id: body.trigger_id, view: buildSettingsModal({ kind: "cohort", cohort }) });
   });

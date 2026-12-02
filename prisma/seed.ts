@@ -87,13 +87,12 @@ async function seedCohort(workspaceId: string, channelId: string) {
       console.warn(`⚠️  conversations.info failed (${(err as Error).message}). Did you reinstall the app with channels:read / groups:read?`);
     }
   }
-  await prisma.cohort.upsert({
+  const cohort = await prisma.cohort.upsert({
     where: { channelId },
     create: { workspaceId, channelId, name, demoMemberIds: COHORT_DEMO_MEMBERS },
-    update: { demoMemberIds: COHORT_DEMO_MEMBERS, isActive: true },
+    update: { demoMemberIds: COHORT_DEMO_MEMBERS, isActive: true }, // keeps admin-edited name/mode
   });
-  console.log(`
-🎓 Cohort #${name} (${channelId}) seeded with demo members: Priya, Elena, Sam.`);
+  console.log(`\n🎓 Cohort "${cohort.name}" (${channelId}, ${cohort.matchingMode}) seeded with demo members: Priya, Elena, Sam.`);
 }
 
 async function resolveWorkspaceId(): Promise<string> {
@@ -130,6 +129,15 @@ async function main() {
   }
   console.log(`\n🌱 Seeded ${DEMO_USERS.length} demo profiles into workspace ${workspaceId}.`);
   console.log(`Tip: set your own profile to MENTEE with "System design", "Career growth" and "Engineering leadership" to get matched with Priya.`);
+
+  const cohortArg = process.argv.find((a) => a.startsWith("--cohort="))?.split("=")[1];
+  if (cohortArg) {
+    await seedCohort(workspaceId, cohortArg);
+  } else {
+    console.log(
+      "\nTo test cohorts: invite the bot to a channel, copy the channel ID (channel name → About → bottom of the panel), then run\n  npm run seed -- --cohort=C0123ABCD",
+    );
+  }
 }
 
 main()

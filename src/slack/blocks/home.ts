@@ -6,7 +6,7 @@ import type { MatchWithPeople } from "../../services/match.service";
 import type { Profile } from "../../services/profile.service";
 import { DAY_NAMES, slackDate, totalWeeks, weekOfCycle } from "../../lib/time";
 import { formatTopics, parseTopics } from "../../lib/topics";
-import { IDS } from "../ids";
+import { GENERAL_POOL, IDS } from "../ids";
 import { context, divider, header, plain, section } from "./common";
 
 const ROLE_LABEL = { MENTOR: "🧭 Mentor", MENTEE: "🌱 Mentee", BOTH: "🔄 Mentor & Mentee" } as const;
@@ -168,7 +168,7 @@ function adminBlocks(org: Org, admin: AdminData): KnownBlock[] {
 ${MODE_LABEL[org.matchingMode]} · ${org.cycleWeeks}-week cycles · *${admin.generalActiveMatches}* active matches`,
     ),
     context(`Everyone with an active profile · ${lastRun(org.lastMatchRunAt)}`),
-    scopeActions(org.matchingMode, "", "⚙️ Pool Settings", false),
+    scopeActions(org.matchingMode, GENERAL_POOL, "⚙️ Pool Settings", false), // Slack rejects empty button values
     divider(),
     section("*🎓 Channel Cohorts*"),
   ];
