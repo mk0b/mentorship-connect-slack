@@ -42,6 +42,35 @@ Workspace owners and admins automatically see the **Admin** section. To force ad
 
 To see a real 3-way group DM, invite a second account to the sandbox and set it up as a mentor.
 
+## Channel cohorts & manual matching
+
+**Cohorts.** Invite the bot to a channel (`/invite @Mentorship Connect`) and that channel becomes a cohort.
+- The bot posts a welcome card with **Set Up My Profile** and **Configure Cohort (Admin)** buttons.
+- Admins can set the cohort's name, cycle length, matching mode and active status.
+- Cohort matching only pairs people who are **currently in the channel**.
+- Profiles are shared across the workspace, so one profile works for every program.
+- A mentee can have one active mentor per program: the general pool plus each cohort.
+- A mentor's `maxMentees` limit is shared across all programs.
+- People who've been matched once are never auto-matched again, in any program.
+
+**Matching modes**, set per cohort and for the general pool:
+- `AUTO`: weekly on match day, or on demand with **⚡ Match Cohort Now** / **Run Auto-Match Now**.
+- `MANUAL`: admins pair people with **🤝 Create Manual Match**.
+- `BROWSE`: coming in V2.
+
+**Manual matches.** The **🤝 Create Manual Match** button appears on every program in the Admin section. Pick the program, a mentor, a mentee and an optional reason; the reason is shown in their intro DM.
+- Anyone without a profile gets a basic one automatically.
+- The pair gets the same group DM, notes and check-ins as an auto-match.
+- Manual matches can exceed a mentor's capacity and can re-pair people who've been matched before.
+
+**Testing cohorts solo:**
+1. Invite the bot to a channel and join it yourself.
+2. Copy the channel ID: click the channel name, choose **About**, and look at the bottom of the panel.
+3. Run `npm run seed -- --cohort=C0123ABCD`. Priya, Elena and Sam become demo members of that cohort, since seeded users can't really join channels.
+4. Click **⚡ Match Cohort Now** from Home.
+
+> Adding cohorts required new scopes (`channels:read`, `groups:read`) and the `member_joined_channel` event. If you created the app from an older `manifest.json`, paste the new one into **App Manifest** in your app settings and click **Reinstall to Workspace**.
+
 ## Scripts
 
 | Script | What it does |
@@ -52,6 +81,7 @@ To see a real 3-way group DM, invite a second account to the sandbox and set it 
 | `npm test` | Unit tests (matching engine, cycle and check-in math) |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run seed` / `seed:reset` | Seed demo profiles / also wipe matches |
+| `npm run seed -- --cohort=C0123ABCD` | Also make that channel a demo cohort |
 | `npm run db:migrate` / `db:reset` / `db:studio` | Prisma migrate / reset DB / browse data |
 
 ## How it works

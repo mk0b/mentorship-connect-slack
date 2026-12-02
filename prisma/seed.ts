@@ -2,6 +2,7 @@
  * Seeds demo coworker profiles so you can test matching solo.
  *   npm run seed                    → upsert demo profiles (safe to re-run)
  *   npm run seed -- --reset-matches → also delete ALL matches/notes in the workspace (fresh start)
+ *   npm run seed -- --cohort=C0123ABCD → also make that channel a cohort, with Priya, Elena and Sam as demo members
  */
 import "dotenv/config";
 import { WebClient } from "@slack/web-api";
@@ -64,11 +65,42 @@ const DEMO_USERS: {
   },
 ];
 
-async function resolveWorkspaceId(): Promise<string> {
+/** Demo profiles that join the seeded cohort (they can't really be channel members). */
+const COHORT_DEMO_MEMBERS = ["UDEMO00PRIYA", "UDEMO02ELENA", "UDEMO03SAM"];
+
+function botClient(): WebClient | null {
   const token = process.env.SLACK_BOT_TOKEN;
-  if (token?.startsWith("xoxb-") && !token.includes("your-bot-token")) {
+  return token?.startsWith("xoxb-") && !token.includes("your-bot-token") ? new WebClient(token) : null;
+}
+
+async function seedCohort(workspaceId: string, channelId: string) {
+  let name = channelId;
+  const client = botClient();
+  if (client) {
     try {
-      const res = await new WebClient(token).auth.test();
+      const info = await client.conversations.info({ channel: channelId });
+      name = info.channel?.name ?? channelId;
+      if (info.channel && !info.channel.is_member) {
+        console.warn(`⚠️  The bot isn't in #${name} yet. Run /invite @Mentorship Connect in that channel so it can read members.`);
+      }
+    } catch (err) {
+      console.warn(`⚠️  conversations.info failed (${(err as Error).message}). Did you reinstall the app with channels:read / groups:read?`);
+    }
+  }
+  await prisma.cohort.upsert({
+    where: { channelId },
+    create: { workspaceId, channelId, name, demoMemberIds: COHORT_DEMO_MEMBERS },
+    update: { demoMemberIds: COHORT_DEMO_MEMBERS, isActive: true },
+  });
+  console.log(`
+🎓 Cohort #${name} (${channelId}) seeded with demo members: Priya, Elena, Sam.`);
+}
+
+async function resolveWorkspaceId(): Promise<string> {
+  const client = botClient();
+  if (client) {
+    try {
+      const res = await client.auth.test();
       if (res.team_id) return res.team_id;
     } catch (err) {
       console.warn("auth.test failed, falling back to SLACK_TEAM_ID:", (err as Error).message);

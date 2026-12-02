@@ -1,5 +1,8 @@
 import type { App } from "@slack/bolt";
+import { log } from "../../lib/log";
 import { runTick } from "../../scheduler";
+import { upsertCohortForChannel } from "../../services/cohort.service";
+import { cohortWelcomeMessage } from "../blocks/messages";
 import { getProfile } from "../../services/profile.service";
 import { publishHome } from "../publishHome";
 import { teamIdOf } from "./util";
@@ -14,6 +17,15 @@ export function registerEvents(app: App) {
   app.event("app_home_opened", async ({ event, client, context, body }) => {
     if (event.tab !== "home") return;
     await publishHome(client, teamIdOf(context, body), event.user);
+  });
+
+  // The bot was invited to a channel → that channel becomes a cohort.
+  app.event("member_joined_channel", async ({ event, client, context, body }) => {
+    if (!context.botUserId || event.user !== context.botUserId) return; // ignore other people joining
+    const workspaceId = teamIdOf(context, body);
+    const cohort = await upsertCohortForChannel(client, workspaceId, event.channel);
+    log.info(`Bot joined #${cohort.name} (${event.channel}) → cohort ${cohort.id}`);
+    await client.chat.postMessage({ channel: event.channel, ...cohortWelcomeMessage(cohort) });
   });
 
   // Admin-only dev helper: "@Mentorship Connect tick [YYYY-MM-DD]" runs one scheduler pass.

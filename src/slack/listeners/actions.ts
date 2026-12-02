@@ -2,11 +2,14 @@ import type { App, BlockAction, ButtonAction } from "@slack/bolt";
 import type { KnownBlock } from "@slack/types";
 import type { WebClient } from "@slack/web-api";
 import { runMatching } from "../../matching/runMatching";
+import { getCohort, listActiveCohorts } from "../../services/cohort.service";
 import { postToMatch } from "../../services/delivery.service";
 import { completeMatch, getMatch, isParticipant, renewMatch } from "../../services/match.service";
 import { listNotes } from "../../services/notes.service";
 import { getOrCreateOrg } from "../../services/orgConfig.service";
-import { getProfile, upsertFromSlack } from "../../services/profile.service";
+import { upsertFromSlack } from "../../services/profile.service";
+import { buildSettingsModal } from "../blocks/cohortModal";
+import { buildManualMatchModal } from "../blocks/manualMatchModal";
 import { completedMessage, matchResultModal, renewedMessage } from "../blocks/messages";
 import { buildNoteModal } from "../blocks/noteModal";
 import { buildPastNotesModal } from "../blocks/pastNotesModal";
@@ -32,14 +35,16 @@ async function retireButtons(client: WebClient, body: ButtonBody, status: string
   await client.chat.update({ channel: body.channel.id, ts: body.message.ts, text: body.message.text ?? status, blocks });
 }
 
-async function notAllowed(client: WebClient, body: ButtonBody) {
-  if (body.channel) {
-    await client.chat.postEphemeral({
-      channel: body.channel.id,
-      user: body.user.id,
-      text: "That mentorship isn't active, or you're not part of it.",
-    });
-  }
+/** Ephemeral notice when the click came from a channel/DM; Home tab clicks have no channel. */
+async function tell(client: WebClient, body: ButtonBody, text: string) {
+  if (body.channel) await client.chat.postEphemeral({ channel: body.channel.id, user: body.user.id, text });
+}
+
+const notAllowed = (client: WebClient, body: ButtonBody) => tell(client, body, "That mentorship isn't active, or you're not part of it.");
+
+/** Admin check that also picks up Slack workspace admins who haven't opened the app yet. */
+async function isAdmin(client: WebClient, workspaceId: string, slackUserId: string) {
+  return (await upsertFromSlack(client, workspaceId, slackUserId)).isAdmin;
 }
 
 export function registerActions(app: App) {
@@ -49,17 +54,43 @@ export function registerActions(app: App) {
     await client.views.open({ trigger_id: body.trigger_id, view: buildProfileModal(profile) });
   });
 
-  app.action<ButtonBody>(IDS.actions.runAutoMatch, async ({ ack, body, client, context }) => {
+  // value: cohortId, or "" for the general workspace pool
+  app.action<ButtonBody>(IDS.actions.runAutoMatch, async ({ ack, body, action, client, context }) => {
     await ack();
     const workspaceId = teamIdOf(context, body);
-    const profile = await getProfile(workspaceId, body.user.id);
-    if (!profile?.isAdmin) return;
+    if (!(await isAdmin(client, workspaceId, body.user.id))) return tell(client, body, "Only Mentorship Connect admins can run matching.");
 
     // Open a modal right away (trigger_id expires in 3s), then fill in results.
     const opened = await client.views.open({ trigger_id: body.trigger_id, view: matchResultModal("loading") });
-    const summary = await runMatching(client, workspaceId);
+    const summary = await runMatching(client, workspaceId, { cohortId: action.value || undefined });
     if (opened.view?.id) await client.views.update({ view_id: opened.view.id, view: matchResultModal(summary) });
     await publishHome(client, workspaceId, body.user.id);
+  });
+
+  // value: cohortId to preselect, or "" for the general pool
+  app.action<ButtonBody>(IDS.actions.createManualMatch, async ({ ack, body, action, client, context }) => {
+    await ack();
+    const workspaceId = teamIdOf(context, body);
+    if (!(await isAdmin(client, workspaceId, body.user.id))) return tell(client, body, "Only Mentorship Connect admins can create matches.");
+    const cohorts = await listActiveCohorts(workspaceId);
+    await client.views.open({ trigger_id: body.trigger_id, view: buildManualMatchModal(cohorts, action.value || null) });
+  });
+
+  // value: cohortId, or "" for general pool settings
+  app.action<ButtonBody>(IDS.actions.configureCohort, async ({ ack, body, action, client, context }) => {
+    await ack();
+    const workspaceId = teamIdOf(context, body);
+    if (!(await isAdmin(client, workspaceId, body.user.id))) {
+      return tell(client, body, "Only Mentorship Connect admins can configure cohorts. Ask a workspace admin for help.");
+    }
+    if (!action.value) {
+      const org = await getOrCreateOrg(workspaceId);
+      await client.views.open({ trigger_id: body.trigger_id, view: buildSettingsModal({ kind: "general", org }) });
+      return;
+    }
+    const cohort = await getCohort(action.value);
+    if (!cohort || cohort.workspaceId !== workspaceId) return tell(client, body, "That cohort no longer exists.");
+    await client.views.open({ trigger_id: body.trigger_id, view: buildSettingsModal({ kind: "cohort", cohort }) });
   });
 
   app.action<ButtonBody>(IDS.actions.logNote, async ({ ack, body, action, client }) => {
@@ -81,8 +112,8 @@ export function registerActions(app: App) {
     await ack();
     const match = await loadOwnMatch(body, action);
     if (!match) return notAllowed(client, body);
-    const org = await getOrCreateOrg(teamIdOf(context, body));
-    const renewed = await renewMatch(match.id, org.cycleWeeks);
+    const cycleWeeks = match.cohort?.cycleWeeks ?? (await getOrCreateOrg(teamIdOf(context, body))).cycleWeeks;
+    const renewed = await renewMatch(match.id, cycleWeeks);
     await retireButtons(client, body, `🔁 Renewed by <@${body.user.id}>`);
     await postToMatch(client, renewed, renewedMessage(renewed, body.user.id));
   });

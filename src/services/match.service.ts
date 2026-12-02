@@ -1,7 +1,7 @@
 import { prisma } from "../db/client";
 import { addWeeks } from "../lib/time";
 
-const withPeople = { mentor: true, mentee: true } as const;
+const withPeople = { mentor: true, mentee: true, cohort: true } as const;
 
 export type MatchWithPeople = NonNullable<Awaited<ReturnType<typeof getMatch>>>;
 
@@ -37,15 +37,21 @@ export function createMatch(input: {
   menteeId: string;
   matchedTopics: string[];
   cycleWeeks: number;
+  cohortId?: string | null;
+  pairingNote?: string | null;
+  createdBySlackId?: string | null;
   startedAt?: Date;
 }) {
   const startedAt = input.startedAt ?? new Date();
   return prisma.match.create({
     data: {
       workspaceId: input.workspaceId,
+      cohortId: input.cohortId ?? null,
       mentorId: input.mentorId,
       menteeId: input.menteeId,
       matchedTopics: input.matchedTopics,
+      pairingNote: input.pairingNote ?? null,
+      createdBySlackId: input.createdBySlackId ?? null,
       startedAt,
       endsAt: addWeeks(startedAt, input.cycleWeeks),
     },
@@ -90,4 +96,14 @@ export async function claimCheckin(matchId: string, kind: "KICKOFF" | "CHECKIN" 
 
 export function releaseCheckin(matchId: string, kind: "KICKOFF" | "CHECKIN" | "MIDPOINT" | "WRAPUP", week: number) {
   return prisma.checkinLog.deleteMany({ where: { matchId, kind, week } });
+}
+
+/** ACTIVE match for this exact mentor/mentee pair, if any. */
+export function findActivePair(mentorId: string, menteeId: string) {
+  return prisma.match.findFirst({ where: { mentorId, menteeId, status: "ACTIVE" } });
+}
+
+/** ACTIVE match where this person is the mentee within the given scope (cohort or general pool). */
+export function findActiveMenteeMatchInScope(menteeId: string, cohortId: string | null) {
+  return prisma.match.findFirst({ where: { menteeId, cohortId, status: "ACTIVE" }, include: withPeople });
 }

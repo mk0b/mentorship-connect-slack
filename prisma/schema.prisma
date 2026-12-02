@@ -12,8 +12,9 @@ datasource db {
 }
 
 enum MatchingMode {
-  AUTO
-  BROWSE
+  AUTO // engine pairs people automatically (on match day or on demand)
+  MANUAL // admins pair people by hand via "Create Manual Match"
+  BROWSE // V2: mentees browse and request mentors
 }
 
 enum Role {
@@ -48,6 +49,7 @@ model OrgConfig {
 
   users   UserProfile[]
   matches Match[]
+  cohorts Cohort[]
 }
 
 model UserProfile {
@@ -73,27 +75,53 @@ model UserProfile {
   @@index([workspaceId, isActive])
 }
 
+// A Slack channel the bot was invited to. Matching inside a cohort only pairs
+// people who are currently members of that channel.
+model Cohort {
+  id             String       @id @default(cuid())
+  workspaceId    String
+  channelId      String       @unique // Slack channel id
+  name           String // defaults to the channel name; admins can rename
+  cycleWeeks     Int          @default(8)
+  matchingMode   MatchingMode @default(AUTO)
+  isActive       Boolean      @default(true)
+  demoMemberIds  Json         @default("[]") // dev only: seeded demo slackUserIds treated as channel members
+  lastMatchRunAt DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  org     OrgConfig @relation(fields: [workspaceId], references: [workspaceId])
+  matches Match[]
+
+  @@index([workspaceId, isActive])
+}
+
 model Match {
-  id            String      @id @default(cuid())
-  workspaceId   String
-  mentorId      String
-  menteeId      String
-  channelId     String? // 3-way MPIM id (or 1:1 DM for demo matches); null if nothing could be opened
-  status        MatchStatus @default(ACTIVE)
-  matchedTopics Json        @default("[]")
-  startedAt     DateTime    @default(now())
-  endsAt        DateTime
-  currentWeek   Int         @default(1)
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  id               String      @id @default(cuid())
+  workspaceId      String
+  cohortId         String? // null = general workspace pool
+  mentorId         String
+  menteeId         String
+  channelId        String? // 3-way MPIM id (or 1:1 DM for demo matches); null if nothing could be opened
+  status           MatchStatus @default(ACTIVE)
+  matchedTopics    Json        @default("[]")
+  startedAt        DateTime    @default(now())
+  endsAt           DateTime
+  currentWeek      Int         @default(1)
+  pairingNote      String? // manual matches: optional reason, shown in the intro DM
+  createdBySlackId String? // manual matches: admin who created it (null = auto-match)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
 
   org      OrgConfig     @relation(fields: [workspaceId], references: [workspaceId])
+  cohort   Cohort?       @relation(fields: [cohortId], references: [id], onDelete: SetNull)
   mentor   UserProfile   @relation("MentorMatches", fields: [mentorId], references: [id])
   mentee   UserProfile   @relation("MenteeMatches", fields: [menteeId], references: [id])
   notes    SessionNote[]
   checkins CheckinLog[]
 
   @@index([workspaceId, status])
+  @@index([cohortId, status])
   @@index([mentorId, status])
   @@index([menteeId, status])
   @@index([channelId])

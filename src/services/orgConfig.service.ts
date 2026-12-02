@@ -17,3 +17,7 @@ export function markMatchRun(workspaceId: string, at: Date) {
 }
 
 export type Org = Awaited<ReturnType<typeof getOrCreateOrg>>;
+
+export function updateOrgSettings(workspaceId: string, data: { cycleWeeks: number; matchingMode: "AUTO" | "MANUAL" }) {
+  return prisma.orgConfig.update({ where: { workspaceId }, data });
+}

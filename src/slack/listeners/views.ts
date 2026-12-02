@@ -4,10 +4,13 @@ import type { Role } from "../../generated/prisma/client";
 import { postToMatch } from "../../services/delivery.service";
 import { getMatch, isParticipant } from "../../services/match.service";
 import { createNote } from "../../services/notes.service";
-import { updateProfile } from "../../services/profile.service";
+import { createManualMatch, validateManualMatch } from "../../matching/manualMatch";
+import { getCohort, updateCohort } from "../../services/cohort.service";
+import { updateOrgSettings } from "../../services/orgConfig.service";
+import { getProfile, updateProfile } from "../../services/profile.service";
 import { noteCardMessage } from "../blocks/messages";
 import type { NoteModalMeta } from "../blocks/noteModal";
-import { IDS } from "../ids";
+import { GENERAL_POOL, IDS } from "../ids";
 import { publishHome } from "../publishHome";
 import { teamIdOf } from "./util";
 
@@ -63,5 +66,95 @@ export function registerViews(app: App) {
 
     const note = await createNote({ matchId: match.id, authorSlackId: body.user.id, agendaTopics, takeaways, actionItems });
     await postToMatch(client, match, noteCardMessage(note, match.id));
+  });
+}
+
+export function registerAdminViews(app: App) {
+  // Cohort settings, or general pool settings when private_metadata === GENERAL_POOL.
+  app.view(IDS.views.cohort, async ({ ack, view, body, client, context }) => {
+    const C = IDS.cohort;
+    const v = view.state.values;
+    const workspaceId = teamIdOf(context, body);
+    const cycleWeeks = Number(v[C.cycleWeeks]?.[C.cycleWeeks]?.value ?? 0);
+    const mode = v[C.mode]?.[C.mode]?.selected_option?.value;
+    const matchingMode = mode === "MANUAL" ? "MANUAL" : "AUTO";
+    const isGeneral = view.private_metadata === GENERAL_POOL;
+    const name = (v[C.name]?.[C.name]?.value ?? "").trim().replace(/^#/, "");
+
+    const errors: Record<string, string> = {};
+    if (!Number.isInteger(cycleWeeks) || cycleWeeks < 1 || cycleWeeks > 52) errors[C.cycleWeeks] = "Enter a number of weeks from 1 to 52.";
+    if (!isGeneral && !name) errors[C.name] = "Give the cohort a name.";
+    if (Object.keys(errors).length) {
+      await ack({ response_action: "errors", errors });
+      return;
+    }
+
+    const profile = await getProfile(workspaceId, body.user.id);
+    if (!profile?.isAdmin) {
+      await ack({ response_action: "errors", errors: { [C.cycleWeeks]: "Only Mentorship Connect admins can change these settings." } });
+      return;
+    }
+
+    if (isGeneral) {
+      await ack();
+      await updateOrgSettings(workspaceId, { cycleWeeks, matchingMode });
+    } else {
+      const cohort = await getCohort(view.private_metadata);
+      if (!cohort || cohort.workspaceId !== workspaceId) {
+        await ack({ response_action: "errors", errors: { [C.name]: "This cohort no longer exists." } });
+        return;
+      }
+      await ack();
+      const isActive = v[C.status]?.[C.status]?.selected_option?.value !== "inactive";
+      await updateCohort(cohort.id, { name, cycleWeeks, matchingMode, isActive });
+    }
+    await publishHome(client, workspaceId, body.user.id);
+  });
+
+  app.view(IDS.views.manualMatch, async ({ ack, view, body, client, context }) => {
+    const M = IDS.manual;
+    const v = view.state.values;
+    const workspaceId = teamIdOf(context, body);
+    const cohortValue = v[M.cohort]?.[M.cohort]?.selected_option?.value ?? GENERAL_POOL;
+    const input = {
+      workspaceId,
+      cohortId: cohortValue === GENERAL_POOL ? null : cohortValue,
+      mentorSlackId: v[M.mentor]?.[M.mentor]?.selected_user ?? "",
+      menteeSlackId: v[M.mentee]?.[M.mentee]?.selected_user ?? "",
+      pairingNote: v[M.note]?.[M.note]?.value ?? "",
+      createdBySlackId: body.user.id,
+    };
+
+    const profile = await getProfile(workspaceId, body.user.id);
+    if (!profile?.isAdmin) {
+      await ack({ response_action: "errors", errors: { [M.mentor]: "Only Mentorship Connect admins can create matches." } });
+      return;
+    }
+    const problem = await validateManualMatch(client, input);
+    if (problem) {
+      const block = { mentor: M.mentor, mentee: M.mentee, cohort: M.cohort }[problem.field];
+      await ack({ response_action: "errors", errors: { [block]: problem.message } });
+      return;
+    }
+
+    // Close the form with a confirmation while we create the match and open the DM.
+    await ack({
+      response_action: "update",
+      view: {
+        type: "modal",
+        title: { type: "plain_text", text: "Create Manual Match" },
+        close: { type: "plain_text", text: "Done" },
+        blocks: [{ type: "section", text: { type: "mrkdwn", text: `✅ Pairing <@${input.mentorSlackId}> with <@${input.menteeSlackId}>. Their intro group DM is on its way!` } }],
+      },
+    });
+
+    const { match, error } = await createManualMatch(client, input);
+    if (error) {
+      await client.chat.postMessage({
+        channel: body.user.id,
+        text: `⚠️ The match ${match.mentor.displayName} ↔ ${match.mentee.displayName} was created, but the intro DM couldn't be sent: ${error}`,
+      });
+    }
+    await publishHome(client, workspaceId, body.user.id);
   });
 }

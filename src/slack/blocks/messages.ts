@@ -33,19 +33,27 @@ export function welcomeMessage(match: MatchWithPeople, opts: { demoPartnerName?:
       context(`🧪 *Demo match* with *${opts.demoPartnerName}*, a seeded profile. In a real workspace this would be a 3-way group DM.`),
     );
   }
+  const program = match.cohort ? ` for the *<#${match.cohort.channelId}>* mentorship cohort` : "";
   blocks.push(
     header("🎉 You've been matched!"),
     section(
-      `${mention(match.mentor)} meet ${mention(match.mentee)}!\n` +
+      `${mention(match.mentor)} meet ${mention(match.mentee)}! You've been matched${program}.\n` +
         `🧭 *Mentor:* ${mention(match.mentor)}\n🌱 *Mentee:* ${mention(match.mentee)}`,
     ),
-    section(`*You both care about:* ${formatTopics(topics, "_—_")}`),
+  );
+  if (match.pairingNote) {
+    const by = match.createdBySlackId ? ` from <@${match.createdBySlackId}>` : "";
+    blocks.push(section(`💬 *Why you two${by}:*\n${quoted(match.pairingNote)}`));
+  }
+  if (topics.length) blocks.push(section(`*You both care about:* ${formatTopics(topics)}`));
+  blocks.push(
     context(`📅 This mentorship runs until ${slackDate(match.endsAt)}. I'll check in every couple of weeks with prompts.`),
     divider(),
     ...promptBlocks("KICKOFF"),
     noteButtons(match.id),
   );
-  return { text: `You've been matched: ${match.mentor.displayName} ↔ ${match.mentee.displayName}`, blocks };
+  const where = match.cohort ? ` (#${match.cohort.name})` : "";
+  return { text: `You've been matched${where}: ${match.mentor.displayName} ↔ ${match.mentee.displayName}`, blocks };
 }
 
 export function noteCardMessage(
@@ -112,7 +120,7 @@ export function completedMessage(bySlackId?: string): Message {
 }
 
 export function matchSummaryBlocks(summary: MatchRunSummary): KnownBlock[] {
-  const blocks: KnownBlock[] = [];
+  const blocks: KnownBlock[] = summary.scopeName ? [context(`📍 ${summary.scopeName}`)] : [];
   if (summary.created.length === 0) {
     blocks.push(section("No new matches this round."));
   } else {
@@ -135,7 +143,7 @@ export function matchSummaryBlocks(summary: MatchRunSummary): KnownBlock[] {
       ),
     );
   }
-  if (summary.errors.length) blocks.push(context(`❗ ${summary.errors.length} error(s): check the server logs.`));
+  if (summary.errors.length) blocks.push(context(summary.errors.map((e) => `❗ ${e}`).join("\n")));
   return blocks;
 }
 
@@ -146,5 +154,33 @@ export function matchResultModal(summary: MatchRunSummary | "loading"): View {
     title: plain("Auto-Match"),
     close: plain("Done"),
     blocks: summary === "loading" ? [section("⏳ Running auto-match…")] : [header("⚡ Matching complete"), ...matchSummaryBlocks(summary)],
+  };
+}
+
+/** Posted in a channel when the bot is invited, turning it into a cohort. */
+export function cohortWelcomeMessage(cohort: { id: string; name: string; cycleWeeks: number; matchingMode: string }): Message {
+  const how =
+    cohort.matchingMode === "MANUAL"
+      ? "Program admins will pair mentors and mentees by hand"
+      : "I'll pair mentees with mentors *in this channel* who share their interests";
+  return {
+    text: `#${cohort.name} is now a Mentorship Connect cohort`,
+    blocks: [
+      header("🤝 This channel is now a mentorship cohort"),
+      section(
+        `Hi everyone! *#${cohort.name}* is now a *Mentorship Connect* cohort.\n\n` +
+          `• ${how}.\n` +
+          `• Each pair gets a private group DM with conversation prompts and a shared notes log.\n` +
+          `• Mentorships run for *${cohort.cycleWeeks} weeks*.`,
+      ),
+      section("*To take part:* set up your profile and choose whether you're a mentor, a mentee, or both."),
+      {
+        type: "actions",
+        elements: [
+          { type: "button", action_id: IDS.actions.editProfile, style: "primary", text: plain("🚀 Set Up My Profile") },
+          { type: "button", action_id: IDS.actions.configureCohort, value: cohort.id, text: plain("⚙️ Configure Cohort (Admin)") },
+        ],
+      },
+    ],
   };
 }

@@ -1,4 +1,6 @@
-import type { KnownBlock, View } from "@slack/types";
+import type { ActionsBlockElement, KnownBlock, View } from "@slack/types";
+import type { Cohort } from "../../services/cohort.service";
+import type { MatchingMode } from "../../generated/prisma/client";
 import type { Org } from "../../services/orgConfig.service";
 import type { MatchWithPeople } from "../../services/match.service";
 import type { Profile } from "../../services/profile.service";
@@ -9,15 +11,21 @@ import { context, divider, header, plain, section } from "./common";
 
 const ROLE_LABEL = { MENTOR: "🧭 Mentor", MENTEE: "🌱 Mentee", BOTH: "🔄 Mentor & Mentee" } as const;
 
+export interface AdminData {
+  activeProfiles: number;
+  generalActiveMatches: number;
+  cohorts: { cohort: Cohort; activeMatches: number }[];
+}
+
 export interface HomeInput {
   profile: Profile;
   matches: MatchWithPeople[];
   org: Org;
-  stats?: { activeProfiles: number; activeMatches: number };
+  admin?: AdminData;
   now?: Date;
 }
 
-export function buildHomeView({ profile, matches, org, stats, now = new Date() }: HomeInput): View {
+export function buildHomeView({ profile, matches, org, admin, now = new Date() }: HomeInput): View {
   const topics = parseTopics(profile.topics);
   const isSetUp = topics.length > 0;
   const blocks: KnownBlock[] = [header("🤝 Mentorship Connect")];
@@ -89,6 +97,7 @@ export function buildHomeView({ profile, matches, org, stats, now = new Date() }
       context(
         `📅 Week *${week}* of ${total}`,
         `Ends ${slackDate(m.endsAt)}`,
+        m.cohort ? `🎓 #${m.cohort.name}` : "🌐 General pool",
         m.channelId ? `<#${m.channelId}>` : "_demo match — no DM_",
       ),
       {
@@ -99,46 +108,84 @@ export function buildHomeView({ profile, matches, org, stats, now = new Date() }
   }
 
   // ── Admin ──────────────────────────────────────────────────
-  if (profile.isAdmin) {
-    blocks.push(
-      divider(),
-      header("🛠️ Admin"),
-      {
-        type: "section",
-        fields: [
-          { type: "mrkdwn", text: `*Matching mode*\n${org.matchingMode === "AUTO" ? "✅ Auto-Match" : "Browse & Request"}` },
-          { type: "mrkdwn", text: `*Cycle length*\n${org.cycleWeeks} weeks` },
-          { type: "mrkdwn", text: `*Match day*\n${DAY_NAMES[org.matchDayOfWeek]}` },
-          { type: "mrkdwn", text: `*Check-ins*\nEvery ${org.checkinFrequencyWeeks} weeks` },
-          ...(stats
-            ? [
-                { type: "mrkdwn" as const, text: `*Active profiles*\n${stats.activeProfiles}` },
-                { type: "mrkdwn" as const, text: `*Active matches*\n${stats.activeMatches}` },
-              ]
-            : []),
-        ],
-      },
-      context("🔒 *Browse & Request* (mentees pick from a mentor directory): _coming in V2_"),
-      context(org.lastMatchRunAt ? `Last matching run: ${slackDate(org.lastMatchRunAt, "{date_short} {time}")}` : "Matching hasn't run yet."),
-      {
-        type: "actions",
-        elements: [
-          {
-            type: "button",
-            action_id: IDS.actions.runAutoMatch,
-            style: "primary",
-            text: plain("⚡ Run Auto-Match Now"),
-            confirm: {
-              title: plain("Run matching now?"),
-              text: { type: "mrkdwn", text: "This pairs every eligible mentee right away and opens their group DMs." },
-              confirm: plain("Run it"),
-              deny: plain("Cancel"),
-            },
-          },
-        ],
-      },
-    );
-  }
+  if (profile.isAdmin && admin) blocks.push(...adminBlocks(org, admin));
 
   return { type: "home", blocks };
+}
+
+const MODE_LABEL: Record<MatchingMode, string> = { AUTO: "⚡ Auto-Match", MANUAL: "✋ Manual", BROWSE: "🔍 Browse (V2)" };
+
+const lastRun = (at: Date | null) => (at ? `last auto-match ${slackDate(at, "{date_short} {time}")}` : "auto-match hasn't run yet");
+
+/** Buttons for one matching scope: auto-match (AUTO scopes), manual match, and settings. */
+function scopeActions(mode: MatchingMode, scopeValue: string, settingsLabel: string, isCohort: boolean): KnownBlock {
+  const elements: ActionsBlockElement[] = [];
+  if (mode === "AUTO") {
+    elements.push({
+      type: "button",
+      action_id: IDS.actions.runAutoMatch,
+      value: scopeValue,
+      style: "primary",
+      text: plain(isCohort ? "⚡ Match Cohort Now" : "⚡ Run Auto-Match Now"),
+      confirm: {
+        title: plain("Run matching now?"),
+        text: {
+          type: "mrkdwn",
+          text: isCohort
+            ? "This pairs every eligible mentee in this channel right away and opens their group DMs."
+            : "This pairs every eligible mentee in the workspace right away and opens their group DMs.",
+        },
+        confirm: plain("Run it"),
+        deny: plain("Cancel"),
+      },
+    });
+  }
+  elements.push(
+    {
+      type: "button",
+      action_id: IDS.actions.createManualMatch,
+      value: scopeValue,
+      ...(mode === "MANUAL" ? { style: "primary" as const } : {}),
+      text: plain("🤝 Create Manual Match"),
+    },
+    { type: "button", action_id: IDS.actions.configureCohort, value: scopeValue, text: plain(settingsLabel) },
+  );
+  return { type: "actions", elements };
+}
+
+function adminBlocks(org: Org, admin: AdminData): KnownBlock[] {
+  const blocks: KnownBlock[] = [
+    divider(),
+    header("🛠️ Admin"),
+    context(
+      `👥 *${admin.activeProfiles}* active profiles`,
+      `📅 Weekly auto-match on *${DAY_NAMES[org.matchDayOfWeek]}*`,
+      `💬 Check-ins every *${org.checkinFrequencyWeeks}* weeks`,
+    ),
+    // General pool
+    section(
+      `*🌐 General Workspace Pool*
+${MODE_LABEL[org.matchingMode]} · ${org.cycleWeeks}-week cycles · *${admin.generalActiveMatches}* active matches`,
+    ),
+    context(`Everyone with an active profile · ${lastRun(org.lastMatchRunAt)}`),
+    scopeActions(org.matchingMode, "", "⚙️ Pool Settings", false),
+    divider(),
+    section("*🎓 Channel Cohorts*"),
+  ];
+
+  if (admin.cohorts.length === 0) {
+    blocks.push(context("No cohorts yet. Invite *@Mentorship Connect* to a channel (e.g. `/invite @Mentorship Connect`) to turn it into a cohort."));
+  }
+  for (const { cohort, activeMatches } of admin.cohorts) {
+    blocks.push(
+      section(
+        `*#${cohort.name}*  <#${cohort.channelId}>
+${MODE_LABEL[cohort.matchingMode]} · ${cohort.cycleWeeks}-week cycles · *${activeMatches}* active matches`,
+      ),
+      context(cohort.matchingMode === "AUTO" ? lastRun(cohort.lastMatchRunAt) : "Pairings are created by admins"),
+      scopeActions(cohort.matchingMode, cohort.id, "✏️ Edit Cohort", true),
+    );
+  }
+  blocks.push(context("🔒 *Browse & Request* (mentees pick from a mentor directory): _coming in V2_"));
+  return blocks;
 }

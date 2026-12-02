@@ -1,10 +1,12 @@
 import { topicLabel } from "../config/topics";
 
 /** Normalize a Prisma Json value into a deduplicated string[]. */
-export function parseTopics(value: unknown): string[] {
+export function parseStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.filter((v): v is string => typeof v === "string" && v.length > 0))];
 }
+
+export const parseTopics = parseStringArray;
 
 export function sharedTopics(a: readonly string[], b: readonly string[]): string[] {
   const set = new Set(b);
