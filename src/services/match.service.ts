@@ -22,10 +22,6 @@ export function activeMatchesForWorkspace(workspaceId: string) {
   return prisma.match.findMany({ where: { workspaceId, status: "ACTIVE" }, include: withPeople });
 }
 
-export function countActiveMatches(workspaceId: string) {
-  return prisma.match.count({ where: { workspaceId, status: "ACTIVE" } });
-}
-
 /** All (mentorId, menteeId) pairs that have ever been matched in this workspace. */
 export async function pairHistory(workspaceId: string) {
   return prisma.match.findMany({ where: { workspaceId }, select: { mentorId: true, menteeId: true } });

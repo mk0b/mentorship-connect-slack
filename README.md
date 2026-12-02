@@ -27,22 +27,34 @@ Workspace owners and admins automatically see the **Admin** section. To force ad
 
 ## 3. Try the full flow solo
 
-1. **Home → 🚀 Set Up Profile**. Choose *Mentee* and the topics *System design*, *Career growth*, and *Engineering leadership*. These overlap most with Priya (demo).
-2. **Admin → ⚡ Run Auto-Match Now**. You'll get a 🧪 *demo match* DM from the bot.
+Every program is a Slack channel, so start by making a test channel into a demo cohort.
+
+1. **Create the demo cohort.**
+   - Create a channel (e.g. `#mentorship-test`), join it, and run `/invite @Mentorship Connect` there. The bot posts a cohort setup card.
+   - Copy the channel ID: click the channel name, choose **About**, and look at the bottom of the panel.
+   - Run `npm run seed -- --cohort=C0123ABCD`. The five demo users become members of that cohort: Priya (Mentor, up to 2 mentees), Marcus (Both), Elena and Sam (Mentees), and Jordan (Mentor, paused).
+2. **Home → 🚀 Set Up Profile.**
+   - Pick the topics *System design*, *Career growth* and *Engineering leadership*. These overlap most with Priya.
+   - Under **Your role in each program**, choose **Mentee** and **Active** for your test cohort.
+3. **Admin → 🎓 Cohort Channels → ⚡ Match Cohort Now** on your cohort. You'll get a 🧪 *demo match* DM from the bot.
+   - The cohort must be in **Auto-Match** mode. Switch it with **✏️ Edit Cohort** if needed.
    - Seeded users aren't real Slack accounts, so demo matches go to a 1:1 DM with you instead of a 3-way group DM.
    - Matches between two demo users are recorded but not posted.
-3. Click **📝 Log Session Note** (or run `/mentor-notes` in that DM). A note card gets posted.
-4. **📚 View Past Notes** (or `/mentor-notes view`) shows the history.
-5. Test check-ins by simulating time passing:
+4. Click **📝 Log Session Note** (or run `/mentor-notes` in that DM). Add a link under **📚 Resources Shared**, and a note card gets posted.
+5. **📚 View Past Notes** (or `/mentor-notes view`) shows the history. **🎯 Set Main Goal** on the kickoff card sets a shared goal.
+6. **🏁 Complete / Wrap Up Cycle** on your Home match card ends the match with a rating, kudos for your partner, and private feedback for admins.
+7. Test check-ins by simulating time passing:
    ```bash
    npm run tick -- --as-of=2027-01-01        # one scheduler pass "as of" 10:00 that day, then exit
    npm run tick -- --as-of=2027-01-01T14:00  # …or at a specific time
    ```
    You can also @-mention the bot with `tick`, `tick 2027-01-01` or `tick 2027-01-01T14:00` while the app runs (admins only).
    Prompts only go out during each pair's local daytime (10:00–17:00), so pick a daytime hour when testing.
-6. Start over at any time with `npm run seed:reset`. This deletes all matches and notes and re-seeds the demo profiles.
+8. Start over at any time with `npm run seed:reset`.
+   - It deletes **all** matches, notes and feedback in the workspace, including real ones, and re-seeds the demo profiles.
+   - It restores the demo users' roles in any cohort seeded before, so you don't need the channel ID again.
 
-To see a real 3-way group DM, invite a second account to the sandbox and set it up as a mentor.
+To see a real 3-way group DM, invite a second account to the sandbox, add it to your test cohort's channel, and choose Mentor for that cohort in its profile.
 
 ## Channel cohorts & manual matching
 
@@ -85,7 +97,7 @@ To see a real 3-way group DM, invite a second account to the sandbox and set it 
 | `npm run tick -- [--as-of=YYYY-MM-DD[THH:MM]]` | Run one scheduler pass and exit (bare date = 10:00) |
 | `npm test` | Unit tests (matching engine, cycle and check-in math) |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm run seed` / `seed:reset` | Seed demo profiles / also wipe matches |
+| `npm run seed` / `seed:reset` | Seed demo profiles and restore demo roles in seeded cohorts / also wipe **all** matches |
 | `npm run seed -- --cohort=C0123ABCD` | Also make that channel a demo cohort |
 | `npm run db:migrate` / `db:reset` / `db:studio` | Prisma migrate / reset DB / browse data |
 

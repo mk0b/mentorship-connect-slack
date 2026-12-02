@@ -1,0 +1,9 @@
+# Store and check out text files with LF line endings on every OS, so Windows commits
+# don't print "LF will be replaced by CRLF" warnings and diffs stay clean.
+* text=auto eol=lf
+
+# Binary files: never touch line endings.
+*.db binary
+*.png binary
+*.jpg binary
+*.ico binary

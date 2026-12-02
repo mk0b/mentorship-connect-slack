@@ -2,6 +2,7 @@
  * Seeds demo coworker profiles so you can test matching solo.
  *   npm run seed                    → upsert demo profiles (safe to re-run)
  *   npm run seed -- --reset-matches → also delete ALL matches/notes in the workspace (fresh start)
+ *   Either way, cohorts seeded before get their demo members' roles restored.
  *   npm run seed -- --cohort=C0123ABCD → also make that channel a cohort with all five demo users as members
  *
  * Each demo user's `role` / `isActive` below is their membership in the seeded cohort
@@ -99,7 +100,11 @@ async function seedCohort(workspaceId: string, channelId: string) {
     create: { workspaceId, channelId, name, demoMemberIds: COHORT_DEMO_MEMBERS },
     update: { demoMemberIds: COHORT_DEMO_MEMBERS, isActive: true }, // keeps admin-edited name/mode
   });
-  // Per-cohort roles for the demo members.
+  await applyDemoMemberships(workspaceId, cohort);
+}
+
+/** (Re)set the demo users' per-cohort roles in a cohort, e.g. after a wrap-up paused one of them. */
+async function applyDemoMemberships(workspaceId: string, cohort: { id: string; name: string; channelId: string; matchingMode: string }) {
   for (const u of DEMO_USERS) {
     const membership = { role: u.role, isActive: u.isActive };
     await prisma.cohortMembership.upsert({
@@ -108,7 +113,7 @@ async function seedCohort(workspaceId: string, channelId: string) {
       update: membership,
     });
   }
-  console.log(`\n🎓 Cohort "${cohort.name}" (${channelId}, ${cohort.matchingMode}) seeded with demo members:`);
+  console.log(`\n🎓 Cohort "${cohort.name}" (${cohort.channelId}, ${cohort.matchingMode}) has demo members:`);
   for (const u of DEMO_USERS) console.log(`  ✓ ${u.displayName.padEnd(24)} ${u.role.padEnd(6)} ${u.isActive ? "active" : "paused"}`);
 }
 
@@ -146,12 +151,19 @@ async function main() {
     console.log(`  ✓ ${u.displayName}`);
   }
   console.log(`\n🌱 Seeded ${DEMO_USERS.length} demo profiles into workspace ${workspaceId}.`);
-  console.log(`Tip: demo users only take part through a cohort (every program is a channel). Run with --cohort=<channel ID>, then choose Mentee for that cohort in your profile with "System design", "Career growth" and "Engineering leadership" to get matched with Priya.`);
+  console.log(`Tip: demo users only take part through a cohort. In the demo cohort, choose Mentee in your profile with "System design", "Career growth" and "Engineering leadership" to get matched with Priya.`);
 
   const cohortArg = process.argv.find((a) => a.startsWith("--cohort="))?.split("=")[1];
+  // Cohorts seeded before (they list demo members) get their demo roles restored, so
+  // `npm run seed:reset` leaves a working demo without needing the channel ID again.
+  const seededBefore = (await prisma.cohort.findMany({ where: { workspaceId, isActive: true } })).filter(
+    (c) => Array.isArray(c.demoMemberIds) && c.demoMemberIds.length > 0 && c.channelId !== cohortArg,
+  );
+  for (const c of seededBefore) await applyDemoMemberships(workspaceId, c);
+
   if (cohortArg) {
     await seedCohort(workspaceId, cohortArg);
-  } else {
+  } else if (!seededBefore.length) {
     console.log(
       "\nTo test cohorts: invite the bot to a channel, copy the channel ID (channel name → About → bottom of the panel), then run\n  npm run seed -- --cohort=C0123ABCD",
     );
