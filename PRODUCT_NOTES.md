@@ -20,6 +20,16 @@
   - **`AUTO` (Topic-Weighted Auto-Match):** Pairs active unmatched Mentees with available Mentors (under capacity, no repeat pairings) by overlapping topic score.
   - **`MANUAL` (People Team Assignment):** Allows People/HR admins to hand-pick pairs via Slack user dropdowns (`users_select`) + an optional pairing note, triggering the exact same group DM, welcome card, session notes, and check-in cadence as an auto-match.
   - **`BROWSE` (V2 Roadmap):** Stubbed in `matchingMode` so mentees can browse/request available mentors in a future release.
+- **Manual Matching Visibility:**
+  - Every program row in the **App Home Admin dashboard** has a **🤝 Create Manual Match** button that pre-selects that program in the modal. On `MANUAL` cohorts it is the primary action, with a note saying pairings are created by hand.
+  - On `MANUAL` cohorts, the channel welcome card also shows **🤝 Create Manual Match**. Like **Configure Cohort**, it's visible to everyone, and non-admins who click it get a private "admins only" message.
+  - The channel card is **kept in sync with cohort settings**. Saving *Configure Cohort* updates the original card in place, so the button appears or disappears when the mode changes. Cohorts created before cards were tracked get a fresh card once.
+- **Cohort Role Pre-Assignment (Interns vs. Mentors):**
+  - People teams usually know up front who the interns (Mentees) and employee volunteers (Mentors) are, and interns shouldn't be able to register as Mentors. *Configure Cohort* has two optional `multi_users_select` inputs, **Designated Mentees** and **Designated Mentors**, stored on the `Cohort` as `designatedMenteeIds` / `designatedMentorIds`.
+  - **Profile setup:** designated people see their role read-only (🔒 *"Your role is set to Mentee for Summer Interns 2026"*) and only pick topics and bio. Locked mentees don't see *Max mentees*. Cohorts with both lists empty keep the open Mentor / Mentee / Both choice.
+  - **Enforced server-side, not just in the UI:** the lock is applied when a profile is created or refreshed, when the profile form is submitted, and immediately to existing profiles when an admin saves designations. Inside a cohort, auto-matching only uses designated people on their designated side, even if their profile role says otherwise. Manual matches in that cohort reject a designated mentee as mentor and vice versa.
+  - `UserProfile.role` stays **global**, consistent with shared profiles. If someone is a designated mentee in one cohort and a designated mentor in another, their profile role becomes `BOTH`, and each cohort still matches them only on its designated side. The same person can't be in both lists of one cohort.
+  - Designations are about roles, not membership: cohort matching still pulls candidates from current channel members.
 - **Ongoing Facilitation & Shared Notes:**
   - Every match opens a **3-way Group DM** (Mentor + Mentee + Bot) with a tailored kickoff card.
   - **Shared Session Notes (`/mentor-notes` + DM button):** Opens a Block Kit modal to log *Topics to Discuss*, *Takeaways / Growth Wins*, and *Action Items*, posting a formatted summary card straight to their shared DM.

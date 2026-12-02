@@ -1,5 +1,5 @@
 import type { ActionsBlockElement, KnownBlock, View } from "@slack/types";
-import type { Cohort } from "../../services/cohort.service";
+import { designatedMentees, designatedMentors, hasDesignations, type Cohort, type RoleLock } from "../../services/cohort.service";
 import type { MatchingMode } from "../../generated/prisma/client";
 import type { Org } from "../../services/orgConfig.service";
 import type { MatchWithPeople } from "../../services/match.service";
@@ -22,10 +22,12 @@ export interface HomeInput {
   matches: MatchWithPeople[];
   org: Org;
   admin?: AdminData;
+  /** Set when a cohort pre-assigns this person's role. */
+  roleLock?: RoleLock | null;
   now?: Date;
 }
 
-export function buildHomeView({ profile, matches, org, admin, now = new Date() }: HomeInput): View {
+export function buildHomeView({ profile, matches, org, admin, roleLock, now = new Date() }: HomeInput): View {
   const topics = parseTopics(profile.topics);
   const isSetUp = topics.length > 0;
   const blocks: KnownBlock[] = [header("🤝 Mentorship Connect")];
@@ -42,7 +44,7 @@ export function buildHomeView({ profile, matches, org, admin, now = new Date() }
   const status = profile.isActive ? "🟢 Active — available for matching" : "⏸️ Paused — not being matched";
   const fields = [
     `*Status*\n${status}`,
-    `*Role*\n${ROLE_LABEL[profile.role]}`,
+    `*Role*\n${ROLE_LABEL[profile.role]}${roleLock ? " 🔒" : ""}`,
   ];
   if (profile.role !== "MENTEE") fields.push(`*Max mentees*\n${profile.maxMentees}`);
 
@@ -59,6 +61,7 @@ export function buildHomeView({ profile, matches, org, admin, now = new Date() }
       },
     },
     { type: "section", fields: fields.map((text) => ({ type: "mrkdwn", text })) },
+    ...(roleLock ? [context(`🔒 ${roleLock.note}`)] : []),
     section(`*Topics*\n${formatTopics(topics)}`),
   );
   if (profile.bio.trim()) blocks.push(section(`*Bio*\n${profile.bio.trim()}`));
@@ -164,8 +167,7 @@ function adminBlocks(org: Org, admin: AdminData): KnownBlock[] {
     ),
     // General pool
     section(
-      `*🌐 General Workspace Pool*
-${MODE_LABEL[org.matchingMode]} · ${org.cycleWeeks}-week cycles · *${admin.generalActiveMatches}* active matches`,
+      `*🌐 General Workspace Pool*\n${MODE_LABEL[org.matchingMode]} · ${org.cycleWeeks}-week cycles · *${admin.generalActiveMatches}* active matches`,
     ),
     context(`Everyone with an active profile · ${lastRun(org.lastMatchRunAt)}`),
     scopeActions(org.matchingMode, GENERAL_POOL, "⚙️ Pool Settings", false), // Slack rejects empty button values
@@ -179,10 +181,16 @@ ${MODE_LABEL[org.matchingMode]} · ${org.cycleWeeks}-week cycles · *${admin.gen
   for (const { cohort, activeMatches } of admin.cohorts) {
     blocks.push(
       section(
-        `*#${cohort.name}*  <#${cohort.channelId}>
-${MODE_LABEL[cohort.matchingMode]} · ${cohort.cycleWeeks}-week cycles · *${activeMatches}* active matches`,
+        `*${cohort.name}*  <#${cohort.channelId}>\n${MODE_LABEL[cohort.matchingMode]} · ${cohort.cycleWeeks}-week cycles · *${activeMatches}* active matches`,
       ),
-      context(cohort.matchingMode === "AUTO" ? lastRun(cohort.lastMatchRunAt) : "Pairings are created by admins"),
+      context(
+        cohort.matchingMode === "AUTO"
+          ? lastRun(cohort.lastMatchRunAt)
+          : "✋ *Manual cohort:* use *🤝 Create Manual Match* to pair a mentor and mentee from this program",
+        ...(hasDesignations(cohort)
+          ? [`🔒 Roles pre-assigned: ${designatedMentees(cohort).length} mentees · ${designatedMentors(cohort).length} mentors`]
+          : []),
+      ),
       scopeActions(cohort.matchingMode, cohort.id, "✏️ Edit Cohort", true),
     );
   }

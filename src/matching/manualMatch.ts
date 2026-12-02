@@ -1,7 +1,7 @@
 import type { WebClient } from "@slack/web-api";
 import { prisma } from "../db/client";
 import { parseTopics, sharedTopics } from "../lib/topics";
-import { getCohort } from "../services/cohort.service";
+import { designatedMentees, designatedMentors, getCohort, roleLockFor } from "../services/cohort.service";
 import { createMatch, findActiveMenteeMatchInScope, findActivePair } from "../services/match.service";
 import { getOrCreateOrg } from "../services/orgConfig.service";
 import { upsertFromSlack } from "../services/profile.service";
@@ -34,6 +34,12 @@ export async function validateManualMatch(client: WebClient, input: ManualMatchI
     const cohort = await getCohort(input.cohortId);
     if (!cohort || !cohort.isActive || cohort.workspaceId !== input.workspaceId) {
       return { field: "cohort", message: "That cohort is no longer active." };
+    }
+    if (designatedMentees(cohort).includes(input.mentorSlackId)) {
+      return { field: "mentor", message: `This person is a designated Mentee in ${cohort.name}, so they can't mentor here.` };
+    }
+    if (designatedMentors(cohort).includes(input.menteeSlackId)) {
+      return { field: "mentee", message: `This person is a designated Mentor in ${cohort.name}, so they can't be a mentee here.` };
     }
   }
 
@@ -86,5 +92,7 @@ async function ensureProfile(client: WebClient, workspaceId: string, slackUserId
   const existing = await prisma.userProfile.findUnique({ where: { workspaceId_slackUserId: { workspaceId, slackUserId } } });
   const profile = await upsertFromSlack(client, workspaceId, slackUserId);
   if (existing) return profile;
-  return prisma.userProfile.update({ where: { id: profile.id }, data: { role: impliedRole } });
+  // A cohort role lock takes precedence over the role implied by this pairing.
+  const lock = await roleLockFor(workspaceId, slackUserId);
+  return prisma.userProfile.update({ where: { id: profile.id }, data: { role: lock?.role ?? impliedRole } });
 }

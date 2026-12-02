@@ -5,10 +5,12 @@ import { postToMatch } from "../../services/delivery.service";
 import { getMatch, isParticipant } from "../../services/match.service";
 import { createNote } from "../../services/notes.service";
 import { createManualMatch, validateManualMatch } from "../../matching/manualMatch";
-import { getCohort, updateCohort } from "../../services/cohort.service";
+import { applyRoleLocks, getCohort, roleLockFor, updateCohort } from "../../services/cohort.service";
 import { updateOrgSettings } from "../../services/orgConfig.service";
 import { getProfile, updateProfile } from "../../services/profile.service";
 import { noteCardMessage } from "../blocks/messages";
+import { refreshCohortCard } from "../cohortCard";
+import { parseStringArray } from "../../lib/topics";
 import type { NoteModalMeta } from "../blocks/noteModal";
 import { GENERAL_POOL, IDS } from "../ids";
 import { publishHome } from "../publishHome";
@@ -20,10 +22,14 @@ export function registerViews(app: App) {
   app.view(IDS.views.profile, async ({ ack, view, body, client, context }) => {
     const P = IDS.profile;
     const v = view.state.values;
-    const role = v[P.role]?.[P.role]?.selected_option?.value as Role | undefined;
+    const workspaceId = teamIdOf(context, body);
+    // A cohort pre-assignment overrides whatever role was (or wasn't) submitted.
+    const [lock, existing] = await Promise.all([roleLockFor(workspaceId, body.user.id), getProfile(workspaceId, body.user.id)]);
+    const role = lock?.role ?? (v[P.role]?.[P.role]?.selected_option?.value as Role | undefined);
     const topics = (v[P.topics]?.[P.topics]?.selected_options ?? []).map((o) => o.value).filter(isKnownTopic);
     const bio = (v[P.bio]?.[P.bio]?.value ?? "").trim();
-    const maxMentees = Number(v[P.maxMentees]?.[P.maxMentees]?.value ?? 1);
+    const maxMenteesInput = v[P.maxMentees]?.[P.maxMentees]?.value; // hidden for locked mentees
+    const maxMentees = maxMenteesInput == null ? (existing?.maxMentees ?? 1) : Number(maxMenteesInput);
     const isActive = v[P.status]?.[P.status]?.selected_option?.value !== "paused";
 
     const errors: Record<string, string> = {};
@@ -36,7 +42,6 @@ export function registerViews(app: App) {
     }
     await ack();
 
-    const workspaceId = teamIdOf(context, body);
     await updateProfile(workspaceId, body.user.id, { role: role!, topics, bio, maxMentees, isActive });
     await publishHome(client, workspaceId, body.user.id);
   });
@@ -80,10 +85,14 @@ export function registerAdminViews(app: App) {
     const matchingMode = mode === "MANUAL" ? "MANUAL" : "AUTO";
     const isGeneral = view.private_metadata === GENERAL_POOL;
     const name = (v[C.name]?.[C.name]?.value ?? "").trim().replace(/^#/, "");
+    const menteeIds = v[C.mentees]?.[C.mentees]?.selected_users ?? [];
+    const mentorIds = v[C.mentors]?.[C.mentors]?.selected_users ?? [];
 
     const errors: Record<string, string> = {};
     if (!Number.isInteger(cycleWeeks) || cycleWeeks < 1 || cycleWeeks > 52) errors[C.cycleWeeks] = "Enter a number of weeks from 1 to 52.";
     if (!isGeneral && !name) errors[C.name] = "Give the cohort a name.";
+    const inBoth = menteeIds.filter((id) => mentorIds.includes(id));
+    if (inBoth.length) errors[C.mentors] = `${inBoth.map((id) => `<@${id}>`).join(", ")} can't be both a designated mentee and mentor.`;
     if (Object.keys(errors).length) {
       await ack({ response_action: "errors", errors });
       return;
@@ -106,7 +115,18 @@ export function registerAdminViews(app: App) {
       }
       await ack();
       const isActive = v[C.status]?.[C.status]?.selected_option?.value !== "inactive";
-      await updateCohort(cohort.id, { name, cycleWeeks, matchingMode, isActive });
+      // Keep seeded demo designations (they can't be shown in the user pickers).
+      const keepDemo = (ids: unknown) => parseStringArray(ids).filter((id) => id.startsWith("UDEMO"));
+      const updated = await updateCohort(cohort.id, {
+        name,
+        cycleWeeks,
+        matchingMode,
+        isActive,
+        designatedMenteeIds: [...menteeIds, ...keepDemo(cohort.designatedMenteeIds)],
+        designatedMentorIds: [...mentorIds, ...keepDemo(cohort.designatedMentorIds)],
+      });
+      await applyRoleLocks(workspaceId, [...menteeIds, ...mentorIds]);
+      await refreshCohortCard(client, updated);
     }
     await publishHome(client, workspaceId, body.user.id);
   });

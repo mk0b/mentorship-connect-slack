@@ -2,6 +2,7 @@ import type { WebClient } from "@slack/web-api";
 import { env } from "../config/env";
 import { prisma } from "../db/client";
 import type { Role } from "../generated/prisma/client";
+import { roleLockFor } from "./cohort.service";
 import { getOrCreateOrg } from "./orgConfig.service";
 
 export type Profile = NonNullable<Awaited<ReturnType<typeof getProfile>>>;
@@ -31,10 +32,14 @@ export async function upsertFromSlack(client: WebClient, workspaceId: string, sl
   const existing = await getProfile(workspaceId, slackUserId);
   const isAdmin = Boolean(existing?.isAdmin || slackAdmin || envAdmin);
 
+  // Cohort role pre-assignment always wins over a self-selected role.
+  const lock = await roleLockFor(workspaceId, slackUserId);
+  const role = lock ? { role: lock.role } : {};
+
   return prisma.userProfile.upsert({
     where: { workspaceId_slackUserId: { workspaceId, slackUserId } },
-    create: { workspaceId, slackUserId, displayName, isAdmin },
-    update: { displayName, isAdmin },
+    create: { workspaceId, slackUserId, displayName, isAdmin, ...role },
+    update: { displayName, isAdmin, ...role },
   });
 }
 

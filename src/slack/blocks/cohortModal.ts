@@ -1,5 +1,5 @@
 import type { KnownBlock, PlainTextOption, View } from "@slack/types";
-import type { Cohort } from "../../services/cohort.service";
+import { designatedMentees, designatedMentors, type Cohort } from "../../services/cohort.service";
 import type { Org } from "../../services/orgConfig.service";
 import { GENERAL_POOL, IDS } from "../ids";
 import { context, plain } from "./common";
@@ -62,6 +62,45 @@ export function buildSettingsModal(target: SettingsTarget): View {
   );
 
   if (target.kind === "cohort") {
+    // Seeded demo ids aren't real Slack users and would make Slack reject the modal.
+    const real = (ids: string[]) => ids.filter((id) => !id.startsWith("UDEMO"));
+    const mentees = real(designatedMentees(target.cohort));
+    const mentors = real(designatedMentors(target.cohort));
+    blocks.push(
+      { type: "divider" },
+      {
+        type: "section",
+        text: {
+          type: "mrkdwn",
+          text: "*Role pre-assignment (optional)*\nPeople listed here get their role locked when they set up their profile. For example, interns can't sign up as mentors. Leave both empty to let everyone choose.",
+        },
+      },
+      {
+        type: "input",
+        block_id: C.mentees,
+        optional: true,
+        label: plain("🌱 Designated Mentees (Optional)"),
+        element: {
+          type: "multi_users_select",
+          action_id: C.mentees,
+          placeholder: plain("e.g. this summer's interns"),
+          ...(mentees.length ? { initial_users: mentees } : {}),
+        },
+      },
+      {
+        type: "input",
+        block_id: C.mentors,
+        optional: true,
+        label: plain("🧭 Designated Mentors (Optional)"),
+        element: {
+          type: "multi_users_select",
+          action_id: C.mentors,
+          placeholder: plain("e.g. employee volunteers"),
+          ...(mentors.length ? { initial_users: mentors } : {}),
+        },
+      },
+      { type: "divider" },
+    );
     blocks.push({
       type: "input",
       block_id: C.status,

@@ -78,17 +78,22 @@ model UserProfile {
 // A Slack channel the bot was invited to. Matching inside a cohort only pairs
 // people who are currently members of that channel.
 model Cohort {
-  id             String       @id @default(cuid())
-  workspaceId    String
-  channelId      String       @unique // Slack channel id
-  name           String // defaults to the channel name; admins can rename
-  cycleWeeks     Int          @default(8)
-  matchingMode   MatchingMode @default(AUTO)
-  isActive       Boolean      @default(true)
-  demoMemberIds  Json         @default("[]") // dev only: seeded demo slackUserIds treated as channel members
-  lastMatchRunAt DateTime?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  id                  String       @id @default(cuid())
+  workspaceId         String
+  channelId           String       @unique // Slack channel id
+  name                String // defaults to the channel name; admins can rename
+  cycleWeeks          Int          @default(8)
+  matchingMode        MatchingMode @default(AUTO)
+  isActive            Boolean      @default(true)
+  demoMemberIds       Json         @default("[]") // dev only: seeded demo slackUserIds treated as channel members
+  // Optional role pre-assignment (e.g. interns vs. employee volunteers). Slack user ids.
+  // Listed people get their profile role locked, and cohort matching only uses them on that side.
+  designatedMentorIds Json         @default("[]")
+  designatedMenteeIds Json         @default("[]")
+  welcomeMessageTs    String? // ts of the channel welcome card, so it can be refreshed when settings change
+  lastMatchRunAt      DateTime?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
 
   org     OrgConfig @relation(fields: [workspaceId], references: [workspaceId])
   matches Match[]

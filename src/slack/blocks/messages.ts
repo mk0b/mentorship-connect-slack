@@ -1,4 +1,5 @@
-import type { KnownBlock, View } from "@slack/types";
+import type { ActionsBlockElement, KnownBlock, View } from "@slack/types";
+import { hasDesignations, type Cohort } from "../../services/cohort.service";
 import type { MatchWithPeople } from "../../services/match.service";
 import type { MatchRunSummary } from "../../matching/runMatching";
 import { PROMPTS, type PromptKind } from "../../scheduler/prompts";
@@ -157,30 +158,41 @@ export function matchResultModal(summary: MatchRunSummary | "loading"): View {
   };
 }
 
-/** Posted in a channel when the bot is invited, turning it into a cohort. */
-export function cohortWelcomeMessage(cohort: { id: string; name: string; cycleWeeks: number; matchingMode: string }): Message {
-  const how =
-    cohort.matchingMode === "MANUAL"
-      ? "Program admins will pair mentors and mentees by hand"
-      : "I'll pair mentees with mentors *in this channel* who share their interests";
+/**
+ * The cohort's channel card: posted when the bot is invited, and refreshed in place
+ * when an admin changes the cohort's settings.
+ */
+export function cohortWelcomeMessage(cohort: Cohort): Message {
+  const manual = cohort.matchingMode === "MANUAL";
+  const how = manual
+    ? "Program admins pair mentors and mentees by hand"
+    : "I'll pair mentees with mentors *in this channel* who share their interests";
+  const preassigned = hasDesignations(cohort);
+  const buttons: ActionsBlockElement[] = [
+    { type: "button", action_id: IDS.actions.editProfile, style: "primary", text: plain("🚀 Set Up My Profile") },
+  ];
+  if (manual) {
+    buttons.push({ type: "button", action_id: IDS.actions.createManualMatch, value: cohort.id, text: plain("🤝 Create Manual Match") });
+  }
+  buttons.push({ type: "button", action_id: IDS.actions.configureCohort, value: cohort.id, text: plain("⚙️ Configure Cohort (Admin)") });
+
   return {
-    text: `#${cohort.name} is now a Mentorship Connect cohort`,
+    text: `${cohort.name} is now a Mentorship Connect cohort`,
     blocks: [
       header("🤝 This channel is now a mentorship cohort"),
       section(
-        `Hi everyone! *#${cohort.name}* is now a *Mentorship Connect* cohort.\n\n` +
+        `Hi everyone! <#${cohort.channelId}> is now the *${cohort.name}* mentorship cohort.\n\n` +
           `• ${how}.\n` +
           `• Each pair gets a private group DM with conversation prompts and a shared notes log.\n` +
           `• Mentorships run for *${cohort.cycleWeeks} weeks*.`,
       ),
-      section("*To take part:* set up your profile and choose whether you're a mentor, a mentee, or both."),
-      {
-        type: "actions",
-        elements: [
-          { type: "button", action_id: IDS.actions.editProfile, style: "primary", text: plain("🚀 Set Up My Profile") },
-          { type: "button", action_id: IDS.actions.configureCohort, value: cohort.id, text: plain("⚙️ Configure Cohort (Admin)") },
-        ],
-      },
+      section(
+        preassigned
+          ? "*To take part:* set up your profile. The program team has already assigned roles, so you'll just pick your focus topics and add a short bio."
+          : "*To take part:* set up your profile and choose whether you're a mentor, a mentee, or both.",
+      ),
+      { type: "actions", elements: buttons },
+      context(manual ? "🔒 *Create Manual Match* and *Configure Cohort* are for program admins." : "🔒 *Configure Cohort* is for program admins."),
     ],
   };
 }

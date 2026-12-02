@@ -1,6 +1,6 @@
 import type { WebClient } from "@slack/web-api";
 import { prisma } from "../db/client";
-import type { MatchingMode } from "../generated/prisma/client";
+import type { MatchingMode, Role } from "../generated/prisma/client";
 import { parseStringArray } from "../lib/topics";
 import { getOrCreateOrg } from "./orgConfig.service";
 
@@ -33,7 +33,14 @@ export async function upsertCohortForChannel(client: WebClient, workspaceId: str
 
 export function updateCohort(
   id: string,
-  data: { name: string; cycleWeeks: number; matchingMode: MatchingMode; isActive: boolean },
+  data: {
+    name: string;
+    cycleWeeks: number;
+    matchingMode: MatchingMode;
+    isActive: boolean;
+    designatedMentorIds: string[];
+    designatedMenteeIds: string[];
+  },
 ) {
   return prisma.cohort.update({ where: { id }, data });
 }
@@ -60,4 +67,49 @@ export async function cohortMemberIds(client: WebClient, cohort: Cohort): Promis
     cursor = res.response_metadata?.next_cursor || undefined;
   } while (cursor);
   return ids;
+}
+
+export function setWelcomeMessageTs(id: string, ts: string) {
+  return prisma.cohort.update({ where: { id }, data: { welcomeMessageTs: ts } });
+}
+
+// ── Role pre-assignment ──────────────────────────────────────
+
+export const designatedMentors = (c: Cohort) => parseStringArray(c.designatedMentorIds);
+export const designatedMentees = (c: Cohort) => parseStringArray(c.designatedMenteeIds);
+export const hasDesignations = (c: Cohort) => designatedMentors(c).length + designatedMentees(c).length > 0;
+
+export interface RoleLock {
+  role: Role;
+  /** Human-readable reason, e.g. "Your role is set to Mentee for Summer Interns 2026". */
+  note: string;
+}
+
+/**
+ * If any active cohort pre-assigns this person, their profile role is locked:
+ * mentee-only → MENTEE, mentor-only → MENTOR, both (in different cohorts) → BOTH.
+ * Within each cohort, matching still uses only the designated side.
+ */
+export async function roleLockFor(workspaceId: string, slackUserId: string): Promise<RoleLock | null> {
+  const cohorts = await listActiveCohorts(workspaceId);
+  const menteeIn = cohorts.filter((c) => designatedMentees(c).includes(slackUserId)).map((c) => c.name);
+  const mentorIn = cohorts.filter((c) => designatedMentors(c).includes(slackUserId)).map((c) => c.name);
+  if (!menteeIn.length && !mentorIn.length) return null;
+
+  const list = (names: string[]) => names.join(", ");
+  if (menteeIn.length && mentorIn.length) {
+    return { role: "BOTH", note: `Your role is set by your programs: Mentee for ${list(menteeIn)}, Mentor for ${list(mentorIn)}.` };
+  }
+  return menteeIn.length
+    ? { role: "MENTEE", note: `Your role is set to Mentee for ${list(menteeIn)}.` }
+    : { role: "MENTOR", note: `Your role is set to Mentor for ${list(mentorIn)}.` };
+}
+
+/** After designations change, bring existing profiles of listed people in line with their lock. */
+export async function applyRoleLocks(workspaceId: string, slackUserIds: string[]) {
+  for (const slackUserId of new Set(slackUserIds)) {
+    const lock = await roleLockFor(workspaceId, slackUserId);
+    if (!lock) continue;
+    await prisma.userProfile.updateMany({ where: { workspaceId, slackUserId }, data: { role: lock.role } });
+  }
 }

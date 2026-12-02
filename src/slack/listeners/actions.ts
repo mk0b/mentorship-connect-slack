@@ -13,8 +13,8 @@ import { buildManualMatchModal } from "../blocks/manualMatchModal";
 import { completedMessage, matchResultModal, renewedMessage } from "../blocks/messages";
 import { buildNoteModal } from "../blocks/noteModal";
 import { buildPastNotesModal } from "../blocks/pastNotesModal";
-import { buildProfileModal } from "../blocks/profileModal";
 import { GENERAL_POOL, IDS } from "../ids";
+import { openProfileModal } from "../openProfileModal";
 import { publishHome } from "../publishHome";
 import { teamIdOf } from "./util";
 
@@ -54,8 +54,7 @@ async function isAdmin(client: WebClient, workspaceId: string, slackUserId: stri
 export function registerActions(app: App) {
   app.action<ButtonBody>(IDS.actions.editProfile, async ({ ack, body, client, context }) => {
     await ack();
-    const profile = await upsertFromSlack(client, teamIdOf(context, body), body.user.id);
-    await client.views.open({ trigger_id: body.trigger_id, view: buildProfileModal(profile) });
+    await openProfileModal(client, body.trigger_id, teamIdOf(context, body), body.user.id);
   });
 
   // value: cohortId, or "" for the general workspace pool

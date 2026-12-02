@@ -36,6 +36,8 @@ export const IDS = {
     cycleWeeks: "cohort_cycle_weeks",
     mode: "cohort_mode",
     status: "cohort_status",
+    mentees: "cohort_designated_mentees",
+    mentors: "cohort_designated_mentors",
   },
   manual: {
     cohort: "manual_cohort",

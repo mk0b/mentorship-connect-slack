@@ -2,7 +2,7 @@ import type { App } from "@slack/bolt";
 import { log } from "../../lib/log";
 import { runTick } from "../../scheduler";
 import { upsertCohortForChannel } from "../../services/cohort.service";
-import { cohortWelcomeMessage } from "../blocks/messages";
+import { postCohortCard } from "../cohortCard";
 import { getProfile } from "../../services/profile.service";
 import { publishHome } from "../publishHome";
 import { teamIdOf } from "./util";
@@ -25,7 +25,7 @@ export function registerEvents(app: App) {
     const workspaceId = teamIdOf(context, body);
     const cohort = await upsertCohortForChannel(client, workspaceId, event.channel);
     log.info(`Bot joined #${cohort.name} (${event.channel}) → cohort ${cohort.id}`);
-    await client.chat.postMessage({ channel: event.channel, ...cohortWelcomeMessage(cohort) });
+    await postCohortCard(client, cohort);
   });
 
   // Admin-only dev helper: "@Mentorship Connect tick [YYYY-MM-DD]" runs one scheduler pass.

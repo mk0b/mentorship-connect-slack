@@ -8,5 +8,7 @@
 - Layering: `src/slack/listeners` → `src/services` / `src/matching` → `src/db`. Block Kit builders in `src/slack/blocks` are pure functions, and so is the matching engine (`src/matching/engine.ts`).
 - Verify changes with `npm run typecheck` and `npm test`.
 - Schema changes: edit `prisma/schema.prisma`, then run `npm run db:migrate`. That script also runs `prisma generate`, which `migrate dev` no longer does in Prisma 7.
+- Prisma emits `DEFAULT []` (unquoted) for `Json @default("[]")` columns on SQLite. When a migration rebuilds a table, existing rows get `''` instead of `[]`. After any migration that adds a Json column to a table with data, add a follow-up `UPDATE … SET col = '[]' WHERE col = ''` migration (see `*_fix_empty_json_defaults`).
+- Slack rejects buttons with an empty `value`, and the error fails the whole Home tab or message. Use a sentinel such as `GENERAL_POOL`.
 - Seeded demo users (`UDEMO…`, `isDemo`) aren't real Slack accounts. Code that DMs people must go through `src/services/delivery.service.ts`, which handles that case.
 - Never commit `.env`. App-level tokens may start with `xoxe.xapp-`, not just `xapp-`.

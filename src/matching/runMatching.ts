@@ -2,7 +2,7 @@ import type { WebClient } from "@slack/web-api";
 import { prisma } from "../db/client";
 import { log } from "../lib/log";
 import { parseTopics } from "../lib/topics";
-import { cohortMemberIds, getCohort, markCohortMatchRun } from "../services/cohort.service";
+import { cohortMemberIds, designatedMentees, designatedMentors, getCohort, markCohortMatchRun } from "../services/cohort.service";
 import { createMatch, pairHistory } from "../services/match.service";
 import { getOrCreateOrg, markMatchRun } from "../services/orgConfig.service";
 import { pairKey, runEngine, type EngineCandidate } from "./engine";
@@ -79,9 +79,15 @@ async function doRun(client: WebClient, workspaceId: string, cohortId: string | 
   });
   const byId = new Map(profiles.map((p) => [p.id, p]));
 
+  // Pre-assigned cohort roles win over the profile role inside this cohort.
+  const forcedMentees = new Set(cohort ? designatedMentees(cohort) : []);
+  const forcedMentors = new Set(cohort ? designatedMentors(cohort) : []);
+  const roleInScope = (p: (typeof profiles)[number]) =>
+    forcedMentees.has(p.slackUserId) ? "MENTEE" : forcedMentors.has(p.slackUserId) ? "MENTOR" : p.role;
+
   const candidates: EngineCandidate[] = profiles.map((p) => ({
     id: p.id,
-    role: p.role,
+    role: roleInScope(p),
     topics: parseTopics(p.topics),
     maxMentees: p.maxMentees,
     isActive: p.isActive,

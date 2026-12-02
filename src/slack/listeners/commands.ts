@@ -5,7 +5,7 @@ import { listNotes } from "../../services/notes.service";
 import { upsertFromSlack } from "../../services/profile.service";
 import { buildNoteModal } from "../blocks/noteModal";
 import { buildPastNotesModal } from "../blocks/pastNotesModal";
-import { buildProfileModal } from "../blocks/profileModal";
+import { openProfileModal } from "../openProfileModal";
 import { teamIdOf } from "./util";
 
 /** Active matches for a user, narrowed to the current channel if it belongs to one of them. */
@@ -24,8 +24,7 @@ export async function matchesForContext(
 export function registerCommands(app: App) {
   app.command("/mentor-setup", async ({ ack, command, client, context }) => {
     await ack();
-    const profile = await upsertFromSlack(client, teamIdOf(context, command), command.user_id);
-    await client.views.open({ trigger_id: command.trigger_id, view: buildProfileModal(profile) });
+    await openProfileModal(client, command.trigger_id, teamIdOf(context, command), command.user_id);
   });
 
   app.command("/mentor-notes", async ({ ack, command, client, context, respond }) => {

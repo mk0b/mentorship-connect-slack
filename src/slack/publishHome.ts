@@ -1,5 +1,5 @@
 import type { WebClient } from "@slack/web-api";
-import { countActiveMatchesByCohort, listActiveCohorts } from "../services/cohort.service";
+import { countActiveMatchesByCohort, listActiveCohorts, roleLockFor } from "../services/cohort.service";
 import { activeMatchesForProfile } from "../services/match.service";
 import { getOrCreateOrg } from "../services/orgConfig.service";
 import { countActiveProfiles, upsertFromSlack } from "../services/profile.service";
@@ -7,7 +7,11 @@ import { buildHomeView, type AdminData } from "./blocks/home";
 
 export async function publishHome(client: WebClient, workspaceId: string, slackUserId: string) {
   const profile = await upsertFromSlack(client, workspaceId, slackUserId);
-  const [org, matches] = await Promise.all([getOrCreateOrg(workspaceId), activeMatchesForProfile(profile.id)]);
+  const [org, matches, roleLock] = await Promise.all([
+    getOrCreateOrg(workspaceId),
+    activeMatchesForProfile(profile.id),
+    roleLockFor(workspaceId, slackUserId),
+  ]);
 
   let admin: AdminData | undefined;
   if (profile.isAdmin) {
@@ -24,5 +28,5 @@ export async function publishHome(client: WebClient, workspaceId: string, slackU
       cohorts: cohorts.slice(0, 20).map((cohort) => ({ cohort, activeMatches: countFor(cohort.id) })),
     };
   }
-  await client.views.publish({ user_id: slackUserId, view: buildHomeView({ profile, matches, org, admin }) });
+  await client.views.publish({ user_id: slackUserId, view: buildHomeView({ profile, matches, org, admin, roleLock }) });
 }
