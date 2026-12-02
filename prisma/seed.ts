@@ -70,7 +70,7 @@ const COHORT_DEMO_MEMBERS = ["UDEMO00PRIYA", "UDEMO02ELENA", "UDEMO03SAM"];
 
 function botClient(): WebClient | null {
   const token = process.env.SLACK_BOT_TOKEN;
-  return token?.startsWith("xoxb-") && !token.includes("your-bot-token") ? new WebClient(token) : null;
+  return token && /^(xoxe\.)?xoxb-/.test(token) && !token.includes("your-bot-token") ? new WebClient(token) : null;
 }
 
 async function seedCohort(workspaceId: string, channelId: string) {

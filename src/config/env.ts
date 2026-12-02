@@ -2,7 +2,9 @@ import "dotenv/config";
 import { z } from "zod";
 
 const schema = z.object({
-  SLACK_BOT_TOKEN: z.string().startsWith("xoxb-", "SLACK_BOT_TOKEN must be a bot token (xoxb-…)"),
+  SLACK_BOT_TOKEN: z
+    .string()
+    .regex(/^(xoxe\.)?xoxb-/, "SLACK_BOT_TOKEN must be a bot token (xoxb-… or xoxe.xoxb-…)"),
   SLACK_APP_TOKEN: z
     .string()
     .regex(/^(xoxe\.)?xapp-/, "SLACK_APP_TOKEN must be an app-level token (xapp-… or xoxe.xapp-…)"),
