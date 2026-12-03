@@ -8,6 +8,7 @@ import { formatTopics, parseTopics } from "../../lib/topics";
 import { IDS } from "../ids";
 import { clip, context, divider, header, plain, programLengthText, quoted, section } from "./common";
 import { formatResources } from "../../lib/resources";
+import { CADENCE_PHRASE } from "../../lib/cadence";
 
 type Message = { text: string; blocks: KnownBlock[] };
 
@@ -58,7 +59,9 @@ export function welcomeMessage(match: MatchWithPeople, opts: { demoPartnerName?:
   }
   if (topics.length) blocks.push(section(`*You both care about:* ${formatTopics(topics)}`));
   blocks.push(
-    context(`📅 This mentorship runs until ${slackDate(match.endsAt)}. I'll check in every couple of weeks with prompts.`),
+    // The cohort's configured cadence drives both the recommendation and the check-in pace.
+    section(`🗓️ We recommend meeting *${CADENCE_PHRASE[match.cohort.meetingCadence]}* during this cohort.`),
+    context(`📅 This mentorship runs until ${slackDate(match.endsAt)}. I'll check in ${CADENCE_PHRASE[match.cohort.meetingCadence]} with conversation prompts.`),
     divider(),
     ...promptBlocks("KICKOFF"),
     section("*🎯 Start here:* agree on one *main goal* for this mentorship and save it. You'll both see it on your Home tab all cycle long."),
@@ -311,7 +314,7 @@ export function cohortWelcomeMessage(cohort: Cohort): Message {
         `Hi everyone! <#${cohort.channelId}> is now the *${cohort.name}* mentorship cohort.\n\n` +
           `• ${how}.\n` +
           `• Each pair gets a private group DM with conversation prompts and a shared notes log.\n` +
-          `• Mentorships run ${programLengthText(cohort)}.`,
+          `• Mentorships run ${programLengthText(cohort)}, and pairs meet *${CADENCE_PHRASE[cohort.meetingCadence]}*.`,
       ),
       section(
         preassigned

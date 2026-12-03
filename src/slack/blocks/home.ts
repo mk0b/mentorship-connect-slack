@@ -10,6 +10,7 @@ import { formatTopics, parseTopics } from "../../lib/topics";
 import { IDS } from "../ids";
 import { context, divider, header, plain, programLengthText, section } from "./common";
 import { goalButton } from "./messages";
+import { CADENCE_PHRASE } from "../../lib/cadence";
 import { ROLE_LABEL } from "./profileModal";
 
 export interface AdminData {
@@ -41,7 +42,20 @@ export function buildHomeView({ profile, matches, org, programs, admin, now = ne
   const isSetUp = topics.length > 0;
   const blocks: KnownBlock[] = [header("🤝 Mentorship Connect")];
 
-  if (!isSetUp) {
+  if (profile.needsSetup) {
+    // Auto-created from a cohort channel: they're already in the program, so invite them to personalize.
+    const programNames = programs.map((p) => `*${p.cohort.name}*`).join(", ");
+    blocks.push({
+      type: "section",
+      text: {
+        type: "mrkdwn",
+        text:
+          `*Welcome, ${profile.displayName}!* 👋\nYou've been added to ${programNames || "a mentorship program"} as a member of its channel. ` +
+          "Take a minute to personalize your profile: add your topics and a short bio, and check your role, so we can find you a great match.",
+      },
+      accessory: { type: "button", action_id: IDS.actions.editProfile, style: "primary", text: plain("✨ Personalize Profile") },
+    });
+  } else if (!isSetUp) {
     blocks.push(
       section(
         `*Welcome, ${profile.displayName}!* 👋\nMentorship Connect runs mentorship programs inside Slack channels. Set up your profile so we can pair you with a mentor or mentee in your program who shares your interests.`,
@@ -92,6 +106,7 @@ export function buildHomeView({ profile, matches, org, programs, admin, now = ne
       context(
         c.matchingMode === "AUTO" ? `⚡ Auto-matched on ${DAY_NAMES[org.matchDayOfWeek]}s` : "✋ Pairings made by the program team",
         `Mentorships run ${programLengthText(c, now)}`,
+        `🗓️ Meet ${CADENCE_PHRASE[c.meetingCadence]}`,
       ),
     );
   }
@@ -203,7 +218,6 @@ function adminBlocks(org: Org, admin: AdminData): KnownBlock[] {
     context(
       `👥 *${admin.activeMembers}* active participants`,
       `📅 Weekly auto-match on *${DAY_NAMES[org.matchDayOfWeek]}*`,
-      `💬 Check-ins every *${org.checkinFrequencyWeeks}* weeks`,
     ),
     section("*🎓 Cohort Channels*"),
     context("Every program is a Slack channel. For an open, company-wide program, create a public channel like `#mentorship` and invite the bot."),
@@ -219,7 +233,7 @@ function adminBlocks(org: Org, admin: AdminData): KnownBlock[] {
   for (const { cohort, activeMatches, activeMembers } of admin.cohorts) {
     blocks.push(
       section(
-        `*${cohort.name}*  <#${cohort.channelId}>\n${MODE_LABEL[cohort.matchingMode]} · runs ${programLengthText(cohort)} · *${activeMembers}* active members · *${activeMatches}* active matches`,
+        `*${cohort.name}*  <#${cohort.channelId}>\n${MODE_LABEL[cohort.matchingMode]} · runs ${programLengthText(cohort)} · meet ${CADENCE_PHRASE[cohort.meetingCadence]} · *${activeMembers}* active members · *${activeMatches}* active matches`,
       ),
       context(
         cohort.matchingMode === "AUTO"

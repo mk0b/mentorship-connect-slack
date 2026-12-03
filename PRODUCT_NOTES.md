@@ -30,7 +30,7 @@
   - Matching inside a cohort pulls active human members via `conversations.members` so each program stays isolated on its own schedule while building cohort community.
   - ~~A **Workspace-Wide General Pool** remains active alongside cohorts for anyone outside a specific program.~~ *Superseded (Dec 2026) by **Strictly Channel-Scoped Programs** above. Open programs are now just public cohort channels.*
 - **Flexible Matching Modes (`AUTO` + `MANUAL` in V1, `BROWSE` in V2):**
-  - **`AUTO` (Topic-Weighted Auto-Match):** Pairs active unmatched Mentees with available Mentors (under capacity, no repeat pairings) by overlapping topic score.
+  - **`AUTO` (Topic-Weighted Auto-Match):** Pairs active unmatched Mentees with available Mentors (under capacity, no repeat pairings) by overlapping topic score. *(Since Dec 2026, people who haven't picked topics can be paired as a lower-ranked fallback, and Mentee-only people are served first at equal overlap. See Automatic Member Provisioning.)*
   - **`MANUAL` (People Team Assignment):** Allows People/HR admins to hand-pick pairs via Slack user dropdowns (`users_select`) + an optional pairing note, triggering the exact same group DM, welcome card, session notes, and check-in cadence as an auto-match.
   - **`BROWSE` (V2 Roadmap):** Stubbed in `matchingMode` so mentees can browse/request available mentors in a future release.
 - **Manual Matching Visibility:**
@@ -48,10 +48,10 @@
   - **Model:**
     - `UserProfile` keeps only shared fields: name, topics, bio, `maxMentees` (one capacity across all cohorts) and admin flag.
     - A new `CohortMembership` (unique on `[cohortId, slackUserId]`) holds the per-cohort `role` and `isActive` (Active/Paused). It links to `UserProfile` by `(workspaceId, slackUserId)`, because Slack user ids are only unique within a workspace.
-  - **Set Up My Profile:** shared topics, bio and max mentees, then one section per cohort channel the person is in. A locked cohort shows a read-only role; every other cohort gets a Mentor / Mentee / Both choice plus Active/Paused. Opening the form from a cohort's channel card lists that cohort first. A new cohort's role starts unselected, so it's always a deliberate choice.
+  - **Set Up My Profile:** shared topics, bio and max mentees, then one section per cohort channel the person is in. A locked cohort shows a read-only role; every other cohort gets a Mentor / Mentee / Both choice plus Active/Paused. Opening the form from a cohort's channel card lists that cohort first. A new cohort's role starts unselected *(rarely seen now: members are auto-provisioned as Both, see below)*, so it's always a deliberate choice.
   - **Matching:**
     - Auto-match candidates are channel members **with an active membership in that cohort**, using that membership's role (a designation still wins).
-    - Channel members who haven't chosen a role there yet aren't matched until they do.
+    - ~~Channel members who haven't chosen a role there yet aren't matched until they do.~~ *Superseded (Dec 2026) by **Automatic Member Provisioning** below: every human channel member gets a membership (BOTH by default) automatically.*
     - Manual matches reject someone whose membership in that cohort is the wrong side or paused. People without a membership there get one with the role implied by the pairing, or their designated role.
   - **App Home:** each program shows *"Your role: …"* (🔒 if locked, ⏸️ if paused, or a nudge if not chosen yet). Admin rows show active-member counts per cohort.
   - **Migration:** existing global roles and status became memberships for every cohort a person was known to belong to: designations first, then match participants and demo members (SQL), then live channel members via a one-off Slack backfill. After that, `UserProfile.role` and `isActive` were dropped.
@@ -60,7 +60,28 @@
   - **Group DM Topic Header:** Slack group DMs (MPIMs) can't be renamed like channels, so right after opening one the bot calls `conversations.setTopic` to label it, e.g. *"Mentorship: Priya Shah & Alex Kim • Summer Interns 2026"*. This needs the `mpim:write.topic` and `im:write.topic` scopes. It's best effort: if the topic can't be set, the match still launches.
   - **Shared Session Notes (`/mentor-notes` + DM button):** Opens a Block Kit modal to log *Topics Discussed*, *Takeaways / Growth Wins*, and *Action Items*, posting a formatted summary card straight to their shared DM. *(The first field was renamed from "Topics to Discuss" to **"Topics Discussed"**, in both the modal and the note card, because notes are logged after a session.)*
   - **Shared "Main Goal" for the Cycle:** Each match has an optional `mainGoal`, plus who set it and when. A **🎯 Set / Update Main Goal** button appears on the kickoff card and on the App Home match card, and the kickoff card asks the pair to agree on a goal first. Either partner can set or update it in a modal. Each change posts a short confirmation in the group DM and refreshes both partners' Home tabs. The goal is shown prominently on the Home match card and repeated in every check-in prompt, which nudges pairs who haven't set one.
-  - **Automated Check-Ins:** Periodic prompts tailored to their cycle stage (kickoff goal-setting, mid-cycle check-in, end-of-cycle wrap-up/renewal).
+  - **Automated Check-Ins:** Periodic prompts tailored to their cycle stage (kickoff goal-setting, mid-cycle check-in, end-of-cycle wrap-up/renewal). Paced by each cohort's **meeting cadence** (see below).
+- **Automatic Member Provisioning (`syncCohortMembers`)**, decided Dec 2026:
+  - **Why:** admins were blocked from auto-matching until every channel member had opened the app and clicked *Set Up My Profile*. Joining a program's channel is now enough to take part, consistent with channel membership being the opt-in.
+  - **What it does:** it lists the cohort channel's members and skips bots, app users, Slackbot and deactivated accounts. Then:
+    - **Anyone without a `UserProfile`** gets one from Slack: display name, timezone and admin flag, with no topics, `maxMentees: 1`, and `needsSetup: true`.
+    - **Anyone without a `CohortMembership`** gets one: the designated role if they're on a designation list, otherwise **BOTH**, active.
+    - **Designated people's existing memberships** are brought in line with their lock.
+    - **Everything else is left alone,** so people keep the role and pause state they chose.
+  - **When it runs:**
+    - when the bot is invited to a channel
+    - when a person joins an existing cohort channel (just that person)
+    - when an admin saves *Configure Cohort*
+    - inside every auto-match run, which covers **⚡ Run Auto-Match Now** and the weekly scheduler
+  - **Cost:** only people without a profile need a `users.info` call. Existing profiles already refresh their name and timezone when the person opens App Home. Bots found along the way are cached for the process lifetime.
+  - **App Home:** a `needsSetup` profile sees a *"You've been added to … personalize your profile"* banner with a **✨ Personalize Profile** button. Saving the profile clears the flag.
+  - **Matching people with no topics:** an auto-provisioned profile has no topics, and the old rule (at least 1 shared topic) would still have blocked it. Now, if **either** person hasn't picked topics, the pair is allowed but ranks after every topical pair (score 0). Two people who both chose topics but share none are still never paired.
+  - **Protecting real mentees:** at equal overlap, **Mentee-only** people are matched before *Both* people. Otherwise default-*Both* members could use up all mentor capacity by mentoring each other and leave designated mentees unmatched.
+- **Per-Cohort Meeting Cadence**, decided Dec 2026:
+  - `Cohort.meetingCadence` is `WEEKLY`, `BIWEEKLY` (default) or `MONTHLY`, set from a **Meeting frequency / cadence** dropdown in *Configure Cohort*.
+  - **Where it shows:** the kickoff message says *"We recommend meeting **weekly** during this cohort"* and *"I'll check in weekly…"*. The cohort channel card, App Home program rows, admin rows and the post-save view all show the cadence.
+  - **Pacing:** automated check-ins follow it, with a check-in slot every 1, 2 or 4 weeks (midpoint and wrap-up still apply).
+  - It replaces the old workspace-wide `OrgConfig.checkinFrequencyWeeks`, which was dropped. Existing cohorts got `BIWEEKLY`, the same as the old default of 2 weeks.
 - **Two-Tier Cycle Feedback & Offboarding**, decided Dec 2026:
   - **One wrap-up flow:** the **🏁 Complete / Wrap Up Cycle** button (App Home match card), **🏁 Wrap up & give feedback** (final-week check-in) and **🏁 Share Feedback** (completion message) all open the same modal. Submitting it is what closes an active match.
   - **What it asks:**

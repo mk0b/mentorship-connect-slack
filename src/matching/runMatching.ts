@@ -5,6 +5,7 @@ import { programEndsAt } from "../lib/time";
 import { parseTopics } from "../lib/topics";
 import { cohortMemberIds, designatedRoleIn, getCohort, markCohortMatchRun } from "../services/cohort.service";
 import { createMatch, pairHistory } from "../services/match.service";
+import { syncCohortMembers } from "../services/membership.service";
 import { pairKey, runEngine, type EngineCandidate } from "./engine";
 import { launchMatch } from "./launchMatch";
 
@@ -63,8 +64,15 @@ async function doRun(client: WebClient, workspaceId: string, cohortId: string, n
     return summary;
   }
 
-  // Role and Active/Paused come from each person's membership in *this* cohort. Channel
-  // members who haven't chosen a role here yet (no membership) aren't eligible.
+  // Make sure every human in the channel has a profile + membership first (auto-provisioned
+  // as BOTH unless designated), so admins aren't blocked by people who never opened the app.
+  try {
+    await syncCohortMembers(client, cohort, { memberIds: members });
+  } catch (err) {
+    summary.errors.push(`Couldn't sync channel members of ${cohort.name}: ${(err as Error).message}`);
+  }
+
+  // Role and Active/Paused come from each person's membership in *this* cohort.
   const memberships = await prisma.cohortMembership.findMany({
     where: { cohortId, slackUserId: { in: [...members] } },
     include: {

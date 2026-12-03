@@ -1,6 +1,7 @@
 import type { KnownBlock, PlainTextOption, View } from "@slack/types";
 import { designatedMentees, designatedMentors, type Cohort } from "../../services/cohort.service";
 import { toYmd } from "../../lib/time";
+import { CADENCE_LABEL, CADENCE_PHRASE, CADENCES } from "../../lib/cadence";
 import { IDS } from "../ids";
 import { context, plain, programLengthText, section } from "./common";
 
@@ -151,6 +152,21 @@ export function buildSettingsModal(cohort: Cohort, activeMatches = 0, opts: Sett
     }
   }
 
+  // Meeting frequency: recommended in the kickoff message and paces automated check-ins.
+  const cadenceOptions: PlainTextOption[] = CADENCES.map((c) => ({ text: plain(CADENCE_LABEL[c]), value: c }));
+  blocks.push({
+    type: "input",
+    block_id: C.cadence,
+    label: plain("Meeting frequency / cadence"),
+    hint: plain("How often pairs should meet. Check-in prompts follow this pace."),
+    element: {
+      type: "static_select",
+      action_id: C.cadence,
+      options: cadenceOptions,
+      initial_option: cadenceOptions.find((o) => o.value === cohort.meetingCadence) ?? cadenceOptions[1],
+    },
+  });
+
   blocks.push(
     { type: "divider" },
     {
@@ -242,7 +258,7 @@ export function buildSettingsSavedView(cohort: Cohort, outcome: { movedMatches: 
   const blocks: KnownBlock[] = [
     section(`✅ *${name}* saved.`),
     context(
-      `${program.matchingMode === "AUTO" ? "⚡ Auto-Match" : "✋ Manual"} · runs ${programLengthText(program)}`,
+      `${program.matchingMode === "AUTO" ? "⚡ Auto-Match" : "✋ Manual"} · runs ${programLengthText(program)} · meet ${CADENCE_PHRASE[program.meetingCadence]}`,
       ...(outcome.movedMatches ? [`📅 Moved ${outcome.movedMatches} active match${outcome.movedMatches === 1 ? "" : "es"} to the new end date`] : []),
     ),
     ...(outcome.notes ?? []).map((n) => context(n)),

@@ -97,3 +97,31 @@ describe("runEngine", () => {
     expect(pairs).toContainEqual(expect.objectContaining({ mentorId: "marcus", menteeId: "sam" }));
   });
 });
+
+describe("people who haven't picked topics yet", () => {
+  it("can be paired with anyone, but only after topical pairs", () => {
+    const { pairs } = runEngine(
+      [mentor("m1", ["a"], { maxMentees: 2 }), mentee("topical", ["a"]), mentee("fresh", [])],
+      new Set(),
+    );
+    expect(pairs.map((p) => p.menteeId)).toEqual(["topical", "fresh"]);
+    expect(pairs[1]!.sharedTopics).toEqual([]);
+  });
+
+  it("lets a topic-less mentor take a mentee", () => {
+    expect(runEngine([mentor("m1", []), mentee("e1", ["a"])], new Set()).pairs).toHaveLength(1);
+  });
+
+  it("still never pairs two people who both chose topics but share none", () => {
+    expect(runEngine([mentor("m1", ["a"]), mentee("e1", ["b"])], new Set()).pairs).toEqual([]);
+  });
+});
+
+describe("default 'Both' members", () => {
+  it("don't use up mentor capacity ahead of Mentee-only people at equal overlap", () => {
+    const both = (id: string) => person(id, { role: "BOTH", topics: [] });
+    const { pairs, unmatchedMenteeIds } = runEngine([both("ana"), both("ben"), mentee("ivy", [])], new Set());
+    expect(pairs.map((p) => p.menteeId)).toContain("ivy");
+    expect(unmatchedMenteeIds).not.toContain("ivy");
+  });
+});

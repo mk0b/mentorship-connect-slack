@@ -8,7 +8,9 @@ import { APPLY_END_VALUE, buildSettingsSavedView, DURATION, parseCohortModalMeta
 import { createNote } from "../../services/notes.service";
 import { createManualMatch, validateManualMatch } from "../../matching/manualMatch";
 import { designatedRoleIn, getCohort, updateCohort } from "../../services/cohort.service";
-import { syncDesignatedMemberships, upsertMembership } from "../../services/membership.service";
+import { syncCohortMembers, upsertMembership } from "../../services/membership.service";
+import { log } from "../../lib/log";
+import { parseCadence } from "../../lib/cadence";
 import type { ProfileModalMeta } from "../blocks/profileModal";
 import { getProfile, updateProfile } from "../../services/profile.service";
 import { completedMessage, endDateChangedMessage, goalUpdatedMessage, kudosMessage, noteCardMessage } from "../blocks/messages";
@@ -173,6 +175,7 @@ export function registerAdminViews(app: App) {
     const meta = parseCohortModalMeta(view.private_metadata);
     const mode = v[C.mode]?.[C.mode]?.selected_option?.value;
     const matchingMode = mode === "MANUAL" ? "MANUAL" : "AUTO";
+    const meetingCadence = parseCadence(v[C.cadence]?.[C.cadence]?.selected_option?.value);
     const name = (v[C.name]?.[C.name]?.value ?? "").trim().replace(/^#/, "");
     const menteeIds = v[C.mentees]?.[C.mentees]?.selected_users ?? [];
     const mentorIds = v[C.mentors]?.[C.mentors]?.selected_users ?? [];
@@ -224,6 +227,7 @@ export function registerAdminViews(app: App) {
       cycleWeeks: weeksInput ?? existing.cycleWeeks,
       endDate,
       matchingMode,
+      meetingCadence,
       isActive,
       designatedMenteeIds: [...menteeIds, ...keepDemo(existing.designatedMenteeIds)],
       designatedMentorIds: [...mentorIds, ...keepDemo(existing.designatedMentorIds)],
@@ -236,7 +240,8 @@ export function registerAdminViews(app: App) {
     for (const match of moved) {
       await postToMatch(client, match, endDateChangedMessage(cohort.name, match.endsAt)).catch(() => undefined);
     }
-    await syncDesignatedMemberships(client, cohort);
+    // Provision default profiles/memberships for channel members and apply any role locks.
+    await syncCohortMembers(client, cohort).catch((err) => log.warn(`Couldn't sync members of ${cohort.name}`, (err as Error).message));
     await refreshCohortCard(client, cohort);
     await publishHome(client, workspaceId, body.user.id);
   });

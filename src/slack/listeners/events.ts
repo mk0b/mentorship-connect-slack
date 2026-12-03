@@ -3,6 +3,7 @@ import { log } from "../../lib/log";
 import { runTick } from "../../scheduler";
 import { deactivateCohort, getCohortByChannel, upsertCohortForChannel } from "../../services/cohort.service";
 import { activeMatchesForUserInCohort } from "../../services/match.service";
+import { syncCohortMembers } from "../../services/membership.service";
 import { getProfile, listAdmins } from "../../services/profile.service";
 import { dmUser } from "../../services/delivery.service";
 import { memberLeftAdminMessage } from "../blocks/messages";
@@ -30,6 +31,18 @@ export function registerEvents(app: App) {
     const cohort = await upsertCohortForChannel(client, workspaceId, event.channel);
     log.info(`Bot joined #${cohort.name} (${event.channel}) → cohort ${cohort.id}`);
     await postCohortCard(client, cohort);
+    // Give everyone already in the channel a default profile + membership right away.
+    await syncCohortMembers(client, cohort).catch((err) => log.warn(`Couldn't sync members of ${cohort.name}`, (err as Error).message));
+  });
+
+  // Someone joined an existing cohort channel → add them to the program straight away.
+  app.event("member_joined_channel", async ({ event, client, context, body }) => {
+    if (context.botUserId && event.user === context.botUserId) return; // handled above
+    const cohort = await getCohortByChannel(event.channel);
+    if (!cohort || !cohort.isActive || cohort.workspaceId !== teamIdOf(context, body)) return;
+    await syncCohortMembers(client, cohort, { memberIds: [event.user] }).catch((err) =>
+      log.warn(`Couldn't add ${event.user} to ${cohort.name}`, (err as Error).message),
+    );
   });
 
   // Offboarding: someone left a cohort channel → pause their membership there, and if they're

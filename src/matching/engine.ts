@@ -5,8 +5,11 @@
  *  - Mentees: active, role MENTEE|BOTH, not currently in an ACTIVE match as mentee.
  *  - Mentors: active, role MENTOR|BOTH, with open capacity (maxMentees - active mentees > 0).
  *  - Never pair someone with themselves, or a pair that has matched before (either direction).
- *  - Must share at least `minOverlap` topics. Highest overlap wins; ties go to the
- *    mentor with more open capacity, then a stable id ordering.
+ *  - Must share at least `minOverlap` topics, unless either person hasn't picked topics yet
+ *    (e.g. a profile auto-created from channel membership): they're open to anyone, but rank
+ *    after every topical pair (score 0). Highest overlap wins; ties go to the mentor with more
+ *    open capacity, then a stable id ordering. At equal overlap, Mentee-only people are served
+ *    before "Both" people (who can also mentor), so default-BOTH members don't starve real mentees.
  */
 export type EngineRole = "MENTOR" | "MENTEE" | "BOTH";
 
@@ -53,7 +56,7 @@ export function runEngine(
   }
   const mentors = people.filter((p) => capacity.has(p.id));
 
-  type Scored = ProposedPair & { score: number; mentorCapacity: number };
+  type Scored = ProposedPair & { score: number; mentorCapacity: number; menteeOnly: boolean };
   const candidates: Scored[] = [];
   for (const mentee of mentees) {
     const menteeTopics = new Set(mentee.topics);
@@ -61,8 +64,10 @@ export function runEngine(
       if (mentor.id === mentee.id) continue;
       if (history.has(pairKey(mentor.id, mentee.id))) continue;
       const shared = mentor.topics.filter((t) => menteeTopics.has(t));
-      if (shared.length < minOverlap) continue;
+      const openToAnyone = mentee.topics.length === 0 || mentor.topics.length === 0;
+      if (shared.length < minOverlap && !openToAnyone) continue;
       candidates.push({
+        menteeOnly: mentee.role === "MENTEE",
         mentorId: mentor.id,
         menteeId: mentee.id,
         sharedTopics: shared,
@@ -75,6 +80,9 @@ export function runEngine(
   candidates.sort(
     (a, b) =>
       b.score - a.score ||
+      // At equal overlap, serve Mentee-only people first: "Both" people can also help as
+      // mentors, so letting them take mentor capacity first can leave real mentees unmatched.
+      Number(b.menteeOnly) - Number(a.menteeOnly) ||
       b.mentorCapacity - a.mentorCapacity ||
       a.menteeId.localeCompare(b.menteeId) ||
       a.mentorId.localeCompare(b.mentorId),

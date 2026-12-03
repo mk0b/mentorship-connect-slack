@@ -35,6 +35,13 @@ enum MatchSide {
   MENTEE
 }
 
+// How often a cohort's pairs are encouraged to meet; also paces automated check-ins.
+enum MeetingCadence {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
 enum CheckinKind {
   KICKOFF
   CHECKIN
@@ -43,14 +50,13 @@ enum CheckinKind {
 }
 
 // Workspace-wide schedule only. Every mentorship program is a channel Cohort
-// (there is no implicit workspace-wide pool), so mode/length/end date live on Cohort.
+// (there is no implicit workspace-wide pool), so mode/length/end date/cadence live on Cohort.
 model OrgConfig {
-  id                    String   @id @default(cuid())
-  workspaceId           String   @unique // Slack team_id
-  matchDayOfWeek        Int      @default(1) // 0=Sun … 6=Sat: weekly auto-match day for AUTO cohorts
-  checkinFrequencyWeeks Int      @default(2)
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  id             String   @id @default(cuid())
+  workspaceId    String   @unique // Slack team_id
+  matchDayOfWeek Int      @default(1) // 0=Sun … 6=Sat: weekly auto-match day for AUTO cohorts
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   users   UserProfile[]
   matches Match[]
@@ -71,6 +77,7 @@ model UserProfile {
   timezone         String? // IANA tz from Slack users.info (e.g. "America/New_York"); used for daytime delivery
   isAdmin          Boolean  @default(false)
   isDemo           Boolean  @default(false) // seeded fake users; never DM'd
+  needsSetup       Boolean  @default(false) // auto-created from a cohort channel; Home invites them to personalize
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -107,23 +114,24 @@ model CohortMembership {
 // A Slack channel the bot was invited to. Matching inside a cohort only pairs
 // people who are currently members of that channel.
 model Cohort {
-  id                  String       @id @default(cuid())
+  id                  String         @id @default(cuid())
   workspaceId         String
-  channelId           String       @unique // Slack channel id
+  channelId           String         @unique // Slack channel id
   name                String // defaults to the channel name; admins can rename
-  cycleWeeks          Int          @default(8)
+  cycleWeeks          Int            @default(8)
   endDate             DateTime? // when set (and in the future), new matches end on this date instead of after cycleWeeks
-  matchingMode        MatchingMode @default(AUTO)
-  isActive            Boolean      @default(true)
-  demoMemberIds       Json         @default("[]") // dev only: seeded demo slackUserIds treated as channel members
+  matchingMode        MatchingMode   @default(AUTO)
+  meetingCadence      MeetingCadence @default(BIWEEKLY) // recommended meeting frequency; paces check-ins
+  isActive            Boolean        @default(true)
+  demoMemberIds       Json           @default("[]") // dev only: seeded demo slackUserIds treated as channel members
   // Optional role pre-assignment (e.g. interns vs. employee volunteers). Slack user ids.
   // Listed people get their profile role locked, and cohort matching only uses them on that side.
-  designatedMentorIds Json         @default("[]")
-  designatedMenteeIds Json         @default("[]")
+  designatedMentorIds Json           @default("[]")
+  designatedMenteeIds Json           @default("[]")
   welcomeMessageTs    String? // ts of the channel welcome card, so it can be refreshed when settings change
   lastMatchRunAt      DateTime?
-  createdAt           DateTime     @default(now())
-  updatedAt           DateTime     @updatedAt
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
 
   org         OrgConfig          @relation(fields: [workspaceId], references: [workspaceId])
   matches     Match[]

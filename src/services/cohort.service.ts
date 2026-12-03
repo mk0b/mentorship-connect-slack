@@ -1,6 +1,6 @@
 import type { WebClient } from "@slack/web-api";
 import { prisma } from "../db/client";
-import type { MatchingMode } from "../generated/prisma/client";
+import type { MatchingMode, MeetingCadence } from "../generated/prisma/client";
 import { parseStringArray } from "../lib/topics";
 import { getOrCreateOrg } from "./orgConfig.service";
 
@@ -47,6 +47,7 @@ export function updateCohort(
     cycleWeeks: number;
     endDate: Date | null;
     matchingMode: MatchingMode;
+    meetingCadence: MeetingCadence;
     isActive: boolean;
     designatedMentorIds: string[];
     designatedMenteeIds: string[];

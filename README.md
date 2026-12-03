@@ -61,6 +61,8 @@ To see a real 3-way group DM, invite a second account to the sandbox, add it to 
 **Every program is a channel.** Mentorship Connect only runs mentorship inside Slack channels the bot has been invited to. There's no implicit workspace-wide pool. For an open, company-wide program, create a public channel like `#mentorship` and invite the bot.
 
 **Cohorts.** Invite the bot to a channel (`/invite @Mentorship Connect`) and that channel becomes a cohort.
+- Everyone in the channel is added automatically, with a default profile and a **Both** role (or their designated role). They get a Home banner inviting them to personalize it. This also happens when someone joins later, when Configure Cohort is saved, and before every auto-match.
+- Each cohort has a **meeting cadence** (weekly, bi-weekly or monthly). It's shown in the kickoff message and paces the check-ins.
 - The bot posts a welcome card with **Set Up My Profile** and **Configure Cohort (Admin)** buttons.
 - Admins can set the cohort's name, duration (weeks or a fixed end date), matching mode, role pre-assignment and active status.
 - Cohort matching only pairs people who are **currently in the channel**. Someone who isn't in any cohort channel is never matched.
@@ -106,7 +108,8 @@ To see a real 3-way group DM, invite a second account to the sandbox, add it to 
 - **Matching** (`src/matching/engine.ts`) is a pure function.
   - Eligible mentees are active users with role MENTEE or BOTH who don't currently have a mentor.
   - They're paired greedily, highest topic overlap first, with mentors who have open capacity.
-  - People who have matched before are never re-paired, and every pair needs at least 1 shared topic.
+  - People who have matched before are never re-paired. Every pair needs at least 1 shared topic, unless one of them hasn't picked topics yet: those pairs are a lower-ranked fallback.
+  - At equal overlap, Mentee-only people are matched before people who are Both.
 - **Scheduler** (`src/scheduler`) ticks hourly (`SCHEDULER_CRON`) in `TZ`.
   - On the org's match day, from `MATCH_HOUR`, it runs matching and DMs the results to admins.
   - It only messages a pair during their local daytime (10:00–17:00 for both, or the mentee's if they're 7+ hours apart), using timezones cached from Slack.

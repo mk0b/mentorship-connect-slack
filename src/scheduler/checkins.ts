@@ -1,6 +1,7 @@
 import type { WebClient } from "@slack/web-api";
 import { log } from "../lib/log";
 import { canDeliverToPair, totalWeeks, weekOfCycle } from "../lib/time";
+import { CADENCE_WEEKS } from "../lib/cadence";
 import { postToMatch } from "../services/delivery.service";
 import {
   activeMatchesForWorkspace,
@@ -44,7 +45,8 @@ export async function processCheckins(client: WebClient, org: Org, now: Date) {
         continue;
       }
 
-      const due = dueStage({ ...match, checkinFrequencyWeeks: org.checkinFrequencyWeeks }, now);
+      // Check-ins follow the cohort's meeting cadence (weekly / every other week / monthly).
+      const due = dueStage({ ...match, checkinFrequencyWeeks: CADENCE_WEEKS[match.cohort.meetingCadence] }, now);
       if (!due) continue;
       if (!(await claimCheckin(match.id, due.kind, due.week))) continue; // already sent
 
