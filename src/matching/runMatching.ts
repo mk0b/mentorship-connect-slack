@@ -78,9 +78,8 @@ async function doRun(client: WebClient, workspaceId: string, cohortId: string, n
     include: {
       profile: {
         include: {
-          // Mentor capacity is shared across all cohorts…
-          mentorMatches: { where: { status: "ACTIVE" }, select: { id: true } },
-          // …but a mentee may have one active mentor per cohort.
+          // Capacity is 1 active match per role per cohort, so only this cohort's matches count.
+          mentorMatches: { where: { status: "ACTIVE", cohortId }, select: { id: true } },
           menteeMatches: { where: { status: "ACTIVE", cohortId }, select: { id: true } },
         },
       },
@@ -93,9 +92,8 @@ async function doRun(client: WebClient, workspaceId: string, cohortId: string, n
     // A designation wins even if the membership row says otherwise (belt and braces).
     role: designatedRoleIn(cohort, m.slackUserId) ?? m.role,
     topics: parseTopics(m.profile.topics),
-    maxMentees: m.profile.maxMentees,
     isActive: m.isActive,
-    activeMenteeCount: m.profile.mentorMatches.length,
+    hasActiveMentee: m.profile.mentorMatches.length > 0,
     hasActiveMentor: m.profile.menteeMatches.length > 0,
   }));
   // No repeat pairs anywhere in the workspace.

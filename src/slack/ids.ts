@@ -27,7 +27,6 @@ export const IDS = {
     role: "role",
     topics: "topics",
     bio: "bio",
-    maxMentees: "max_mentees",
     status: "status",
     defaultResources: "default_resources",
   },

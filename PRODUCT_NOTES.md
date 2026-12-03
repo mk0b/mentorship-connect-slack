@@ -46,9 +46,9 @@
 - **Per-Cohort Roles (`CohortMembership`)**, decided Dec 2026:
   - **Why:** a person can be a locked **Mentee** in an internship cohort while freely choosing **Mentor**, **Mentee** or **Both** in an open, company-wide cohort. A single global role couldn't express that.
   - **Model:**
-    - `UserProfile` keeps only shared fields: name, topics, bio, `maxMentees` (one capacity across all cohorts) and admin flag.
+    - `UserProfile` keeps only shared fields: name, topics, bio, go-to resources and admin flag. *(It originally also held `maxMentees`, one capacity across all cohorts; removed Dec 2026, see **1:1 Capacity per Role per Cohort**.)*
     - A new `CohortMembership` (unique on `[cohortId, slackUserId]`) holds the per-cohort `role` and `isActive` (Active/Paused). It links to `UserProfile` by `(workspaceId, slackUserId)`, because Slack user ids are only unique within a workspace.
-  - **Set Up My Profile:** shared topics, bio and max mentees, then one section per cohort channel the person is in. A locked cohort shows a read-only role; every other cohort gets a Mentor / Mentee / Both choice plus Active/Paused. Opening the form from a cohort's channel card lists that cohort first. A new cohort's role starts unselected *(rarely seen now: members are auto-provisioned as Both, see below)*, so it's always a deliberate choice.
+  - **Set Up My Profile:** shared topics, bio and go-to resources, then one section per cohort channel the person is in. A locked cohort shows a read-only role; every other cohort gets a Mentor / Mentee / Both choice plus Active/Paused. Opening the form from a cohort's channel card lists that cohort first. A new cohort's role starts unselected *(rarely seen now: members are auto-provisioned as Both, see below)*, so it's always a deliberate choice.
   - **Matching:**
     - Auto-match candidates are channel members **with an active membership in that cohort**, using that membership's role (a designation still wins).
     - ~~Channel members who haven't chosen a role there yet aren't matched until they do.~~ *Superseded (Dec 2026) by **Automatic Member Provisioning** below: every human channel member gets a membership (BOTH by default) automatically.*
@@ -60,11 +60,20 @@
   - **Group DM Topic Header:** Slack group DMs (MPIMs) can't be renamed like channels, so right after opening one the bot calls `conversations.setTopic` to label it, e.g. *"Mentorship: Priya Shah & Alex Kim • Summer Interns 2026"*. This needs the `mpim:write.topic` and `im:write.topic` scopes. It's best effort: if the topic can't be set, the match still launches.
   - **Shared Session Notes (`/mentor-notes` + DM button):** Opens a Block Kit modal to log *Topics Discussed*, *Takeaways / Growth Wins*, and *Action Items*, posting a formatted summary card straight to their shared DM. *(The first field was renamed from "Topics to Discuss" to **"Topics Discussed"**, in both the modal and the note card, because notes are logged after a session.)*
   - **Shared "Main Goal" for the Cycle:** Each match has an optional `mainGoal`, plus who set it and when. A **🎯 Set / Update Main Goal** button appears on the kickoff card and on the App Home match card, and the kickoff card asks the pair to agree on a goal first. Either partner can set or update it in a modal. Each change posts a short confirmation in the group DM and refreshes both partners' Home tabs. The goal is shown prominently on the Home match card and repeated in every check-in prompt, which nudges pairs who haven't set one.
+- **1:1 Capacity per Role per Cohort**, decided Dec 2026:
+  - **Rule:** every participant holds **at most 1 active match per role per cohort**: one as a Mentor and/or one as a Mentee, depending on their role there.
+    - `MENTOR`: eligible while they have no active match as mentor in that cohort.
+    - `MENTEE`: eligible while they have no active match as mentee in that cohort.
+    - `BOTH`: one slot on each side, filled independently. They can mentor one person and be mentored by another at the same time, without being overloaded, and are never paired with themselves.
+  - **Why:** onboarding stays fast, with no capacity question in *Set Up My Profile*, and nobody gets overloaded. Capacity is counted **per cohort**, so someone in two programs can mentor one person in each.
+  - `UserProfile.maxMentees` was **removed**, along with its profile input and App Home summary. The matcher now tracks one mentor slot and one mentee slot per person per cohort (`hasActiveMentee` / `hasActiveMentor`).
+  - **Manual pairing stays flexible:** *Create Manual Match* doesn't enforce capacity, so admins can deliberately over-assign in an emergency. The confirmation shows an **⚠️ Over capacity (admin override)** note naming who is already mentoring or being mentored in that cohort. Hard rules still apply: no self-pairs, no bots, the right side for locked or chosen roles, not paused, and not duplicating an active pair.
+  - Existing matches made before this rule are kept. Auto-matching just won't add to anyone already at capacity.
   - **Automated Check-Ins:** Periodic prompts tailored to their cycle stage (kickoff goal-setting, mid-cycle check-in, end-of-cycle wrap-up/renewal). Paced by each cohort's **meeting cadence** (see below).
 - **Automatic Member Provisioning (`syncCohortMembers`)**, decided Dec 2026:
   - **Why:** admins were blocked from auto-matching until every channel member had opened the app and clicked *Set Up My Profile*. Joining a program's channel is now enough to take part, consistent with channel membership being the opt-in.
   - **What it does:** it lists the cohort channel's members and skips bots, app users, Slackbot and deactivated accounts. Then:
-    - **Anyone without a `UserProfile`** gets one from Slack: display name, timezone and admin flag, with no topics, `maxMentees: 1`, and `needsSetup: true`.
+    - **Anyone without a `UserProfile`** gets one from Slack: display name, timezone and admin flag, with no topics and `needsSetup: true`.
     - **Anyone without a `CohortMembership`** gets one: the designated role if they're on a designation list, otherwise **BOTH**, active.
     - **Designated people's existing memberships** are brought in line with their lock.
     - **Everything else is left alone,** so people keep the role and pause state they chose.

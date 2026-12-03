@@ -32,7 +32,7 @@ Every program is a Slack channel, so start by making a test channel into a demo 
 1. **Create the demo cohort.**
    - Create a channel (e.g. `#mentorship-test`), join it, and run `/invite @Mentorship Connect` there. The bot posts a cohort setup card.
    - Copy the channel ID: click the channel name, choose **About**, and look at the bottom of the panel.
-   - Run `npm run seed -- --cohort=C0123ABCD`. The five demo users become members of that cohort: Priya (Mentor, up to 2 mentees), Marcus (Both), Elena and Sam (Mentees), and Jordan (Mentor, paused).
+   - Run `npm run seed -- --cohort=C0123ABCD`. The five demo users become members of that cohort: Priya (Mentor), Marcus (Both), Elena and Sam (Mentees), and Jordan (Mentor, paused).
 2. **Home → 🚀 Set Up Profile.**
    - Pick the topics *System design*, *Career growth* and *Engineering leadership*. These overlap most with Priya.
    - Under **Your role in each program**, choose **Mentee** and **Active** for your test cohort.
@@ -66,9 +66,9 @@ To see a real 3-way group DM, invite a second account to the sandbox, add it to 
 - The bot posts a welcome card with **Set Up My Profile** and **Configure Cohort (Admin)** buttons.
 - Admins can set the cohort's name, duration (weeks or a fixed end date), matching mode, role pre-assignment and active status.
 - Cohort matching only pairs people who are **currently in the channel**. Someone who isn't in any cohort channel is never matched.
-- Profiles (topics, bio, max mentees) are shared across the workspace, but your **role and Active/Paused are per cohort**. You can be a locked Mentee in an internship cohort and choose Mentor, Mentee or Both in an open one.
+- Profiles (topics, bio, go-to resources) are shared across the workspace, but your **role and Active/Paused are per cohort**. You can be a locked Mentee in an internship cohort and choose Mentor, Mentee or Both in an open one.
 - A mentee can have one active mentor per cohort.
-- A mentor's `maxMentees` limit is shared across all cohorts.
+- **Capacity is 1 active match per role per cohort.** A Mentor mentors one person and a Mentee has one mentor at a time. Someone who is *Both* can do one of each. There's no capacity setting.
 - People who've been matched once are never auto-matched again, in any cohort.
 - App Home shows everyone the program channels they belong to, or how to join one.
 
@@ -80,7 +80,7 @@ To see a real 3-way group DM, invite a second account to the sandbox, add it to 
 **Manual matches.** The **🤝 Create Manual Match** button appears on every program in the Admin section. Pick the program, a mentor, a mentee and an optional reason; the reason is shown in their intro DM.
 - Anyone without a profile gets a basic one automatically.
 - The pair gets the same group DM, notes and check-ins as an auto-match.
-- Manual matches can exceed a mentor's capacity and can re-pair people who've been matched before.
+- As an admin override, manual matches can exceed the 1-per-role limit (the confirmation warns you) and can re-pair people who've been matched before.
 
 **Testing cohorts solo:**
 1. Invite the bot to a channel and join it yourself.
@@ -107,7 +107,7 @@ To see a real 3-way group DM, invite a second account to the sandbox, add it to 
 
 - **Matching** (`src/matching/engine.ts`) is a pure function.
   - Eligible mentees are active users with role MENTEE or BOTH who don't currently have a mentor.
-  - They're paired greedily, highest topic overlap first, with mentors who have open capacity.
+  - They're paired greedily, highest topic overlap first, with mentors who aren't already mentoring someone in that cohort.
   - People who have matched before are never re-paired. Every pair needs at least 1 shared topic, unless one of them hasn't picked topics yet: those pairs are a lower-ranked fallback.
   - At equal overlap, Mentee-only people are matched before people who are Both.
 - **Scheduler** (`src/scheduler`) ticks hourly (`SCHEDULER_CRON`) in `TZ`.

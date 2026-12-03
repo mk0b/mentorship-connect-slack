@@ -6,7 +6,7 @@ import { completeMatch, getMatch, isParticipant, moveActiveMatchEnds, setMainGoa
 import { endOfLocalDay } from "../../lib/time";
 import { APPLY_END_VALUE, buildSettingsSavedView, DURATION, parseCohortModalMeta, parseDurationType } from "../blocks/cohortModal";
 import { createNote } from "../../services/notes.service";
-import { createManualMatch, validateManualMatch } from "../../matching/manualMatch";
+import { capacityWarnings, createManualMatch, validateManualMatch } from "../../matching/manualMatch";
 import { designatedRoleIn, getCohort, updateCohort } from "../../services/cohort.service";
 import { syncCohortMembers, upsertMembership } from "../../services/membership.service";
 import { log } from "../../lib/log";
@@ -37,16 +37,12 @@ export function registerViews(app: App) {
     const slackUserId = body.user.id;
     const meta = JSON.parse(view.private_metadata || "{}") as Partial<ProfileModalMeta>;
 
-    const existing = await getProfile(workspaceId, slackUserId);
     const topics = (v[P.topics]?.[P.topics]?.selected_options ?? []).map((o) => o.value).filter(isKnownTopic);
     const bio = (v[P.bio]?.[P.bio]?.value ?? "").trim();
     const defaultResources = mergeResources(v[P.defaultResources]?.[P.defaultResources]?.value) || null; // tidy: one per line, no dupes
-    const maxMenteesInput = v[P.maxMentees]?.[P.maxMentees]?.value; // hidden if locked as Mentee everywhere
-    const maxMentees = maxMenteesInput == null ? (existing?.maxMentees ?? 1) : Number(maxMenteesInput);
 
     const errors: Record<string, string> = {};
     if (topics.length === 0) errors[P.topics] = "Pick at least one topic so we can find a good match.";
-    if (!Number.isInteger(maxMentees) || maxMentees < 1 || maxMentees > 5) errors[P.maxMentees] = "Enter a number from 1 to 5.";
 
     // Per-cohort choices. Locks are re-checked against the cohort's current designations
     // here, so a stale or tampered form can't pick a role the program team locked.
@@ -74,7 +70,7 @@ export function registerViews(app: App) {
     }
     await ack();
 
-    await updateProfile(workspaceId, slackUserId, { topics, bio, maxMentees, defaultResources });
+    await updateProfile(workspaceId, slackUserId, { topics, bio, defaultResources });
     for (const u of updates) await upsertMembership(workspaceId, u.cohortId, slackUserId, { role: u.role, isActive: u.isActive });
     await publishHome(client, workspaceId, slackUserId);
   });
@@ -297,6 +293,9 @@ export function registerAdminViews(app: App) {
       return;
     }
 
+    // Capacity is an admin override here: allowed, but called out in the confirmation.
+    const warnings = await capacityWarnings(input);
+
     // Close the form with a confirmation while we create the match and open the DM.
     await ack({
       response_action: "update",
@@ -304,7 +303,22 @@ export function registerAdminViews(app: App) {
         type: "modal",
         title: { type: "plain_text", text: "Create Manual Match" },
         close: { type: "plain_text", text: "Done" },
-        blocks: [{ type: "section", text: { type: "mrkdwn", text: `✅ Pairing <@${input.mentorSlackId}> with <@${input.menteeSlackId}>. Their intro group DM is on its way!` } }],
+        blocks: [
+          { type: "section", text: { type: "mrkdwn", text: `✅ Pairing <@${input.mentorSlackId}> with <@${input.menteeSlackId}>. Their intro group DM is on its way!` } },
+          ...(warnings.length
+            ? [
+                {
+                  type: "context" as const,
+                  elements: [
+                    {
+                      type: "mrkdwn" as const,
+                      text: `⚠️ *Over capacity (admin override):* ${warnings.join(" ")} The usual limit is 1 active match per role per cohort.`,
+                    },
+                  ],
+                },
+              ]
+            : []),
+        ],
       },
     });
 

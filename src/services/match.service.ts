@@ -112,11 +112,6 @@ export function findActivePair(mentorId: string, menteeId: string) {
   return prisma.match.findFirst({ where: { mentorId, menteeId, status: "ACTIVE" } });
 }
 
-/** ACTIVE match where this person is the mentee within the given cohort. */
-export function findActiveMenteeMatchInCohort(menteeId: string, cohortId: string) {
-  return prisma.match.findFirst({ where: { menteeId, cohortId, status: "ACTIVE" }, include: withPeople });
-}
-
 export function setMainGoal(matchId: string, goal: string, bySlackId: string) {
   return prisma.match.update({
     where: { id: matchId },

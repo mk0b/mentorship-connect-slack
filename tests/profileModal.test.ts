@@ -28,7 +28,7 @@ const cohort = (id: string, over: Partial<Cohort> = {}): Cohort =>
 const membership = (cohortId: string, role: Membership["role"], isActive = true): Membership =>
   ({ id: `m_${cohortId}`, workspaceId: "T1", cohortId, slackUserId: "U1", role, isActive, createdAt: new Date(), updatedAt: new Date() }) as Membership;
 
-const profile = { id: "p1", workspaceId: "T1", slackUserId: "U1", displayName: "Alex", topics: ["frontend"], bio: "", maxMentees: 2, isAdmin: false, isDemo: false } as unknown as Profile;
+const profile = { id: "p1", workspaceId: "T1", slackUserId: "U1", displayName: "Alex", topics: ["frontend"], bio: "", isAdmin: false, isDemo: false } as unknown as Profile;
 
 // Alex is a designated intern (Mentee) in one cohort and free to choose in the open one.
 const interns = cohort("interns", { designatedMenteeIds: ["U1"] });
@@ -67,8 +67,9 @@ describe("profile modal", () => {
     expect(find(view, statusBlockId("open")).element.initial_option.value).toBe("paused");
   });
 
-  it("keeps topics, bio and max mentees shared, and lists the cohorts in private_metadata", () => {
-    expect(ids(view)).toEqual(expect.arrayContaining([IDS.profile.topics, IDS.profile.bio, IDS.profile.maxMentees]));
+  it("keeps topics, bio and resources shared (no capacity setting), and lists the cohorts in private_metadata", () => {
+    expect(ids(view)).toEqual(expect.arrayContaining([IDS.profile.topics, IDS.profile.bio, IDS.profile.defaultResources]));
+    expect(ids(view)).not.toContain("max_mentees"); // capacity is fixed: 1 active match per role per cohort
     const meta = JSON.parse(view.private_metadata!) as ProfileModalMeta;
     expect(meta.cohortIds).toEqual(["interns", "open"]);
   });
@@ -76,10 +77,6 @@ describe("profile modal", () => {
   it("leaves the role unselected for a cohort without a membership yet", () => {
     const fresh = buildProfileModal(profile, [row(open, null)]);
     expect(find(fresh, roleBlockId("open")).element.initial_option).toBeUndefined();
-  });
-
-  it("hides max mentees when every program locks them as a Mentee", () => {
-    expect(ids(buildProfileModal(profile, [row(interns, null)]))).not.toContain(IDS.profile.maxMentees);
   });
 
   it("lists the focus cohort first (opened from its channel card)", () => {

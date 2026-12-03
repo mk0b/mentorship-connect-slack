@@ -28,7 +28,7 @@ export interface ProfileModalMeta {
 }
 
 /**
- * Set Up My Profile. Topics, bio and max mentees are shared across all programs. Then
+ * Set Up My Profile. Topics, bio and go-to resources are shared across all programs. Then
  * there's one role section per cohort the person is in: locked (read-only) if the cohort
  * pre-assigns them, otherwise a free Mentor / Mentee / Both choice plus Active/Paused.
  * `focusCohortId` (e.g. opened from that cohort's channel card) is listed first.
@@ -40,11 +40,9 @@ export function buildProfileModal(profile: Profile, programs: ProgramRow[], focu
   const rows = [...programs]
     .sort((a, b) => Number(b.cohort.id === focusCohortId) - Number(a.cohort.id === focusCohortId))
     .slice(0, MAX_PROFILE_COHORTS);
-  // Max mentees is pointless if every program locks this person as a Mentee.
-  const canMentor = rows.length === 0 || rows.some((r) => r.lockedRole !== "MENTEE");
 
   const blocks: KnownBlock[] = [
-    context("📝 *Shared across all your programs:* your topics, bio, go-to resources and how many people you can mentor."),
+    context("📝 *Shared across all your programs:* your topics, bio and go-to resources."),
     {
       type: "input",
       block_id: P.topics,
@@ -89,23 +87,6 @@ export function buildProfileModal(profile: Profile, programs: ProgramRow[], focu
       ...(profile.defaultResources ? { initial_value: profile.defaultResources } : {}),
     },
   });
-
-  if (canMentor) {
-    blocks.push({
-      type: "input",
-      block_id: P.maxMentees,
-      label: plain("Max mentees"),
-      hint: plain("Only used where you're a mentor. This is your total across all programs."),
-      element: {
-        type: "number_input",
-        action_id: P.maxMentees,
-        is_decimal_allowed: false,
-        min_value: "1",
-        max_value: "5",
-        initial_value: String(profile.maxMentees),
-      },
-    });
-  }
 
   blocks.push({ type: "divider" }, section("*🎓 Your role in each program*"));
   if (rows.length === 0) {

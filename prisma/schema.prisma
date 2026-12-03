@@ -72,7 +72,6 @@ model UserProfile {
   // (see CohortMembership).
   topics           Json     @default("[]") // string[] of topic values from src/config/topics.ts
   bio              String   @default("")
-  maxMentees       Int      @default(1) // total mentees at once, across all cohorts where they mentor
   defaultResources String? // "mentor toolkit": go-to links, videos, books (one per line), attachable to session notes
   timezone         String? // IANA tz from Slack users.info (e.g. "America/New_York"); used for daytime delivery
   isAdmin          Boolean  @default(false)
@@ -91,7 +90,8 @@ model UserProfile {
 
 // A person's participation in one cohort. Role and Active/Paused are per cohort, so someone
 // can be a locked Mentee in an internship cohort and freely choose Both in an open one.
-// Shared fields (topics, bio, maxMentees) stay on UserProfile.
+// Shared fields (topics, bio, resources) stay on UserProfile. Capacity is fixed: 1 active match
+// per role per cohort, so there is no per-person capacity setting.
 model CohortMembership {
   id          String   @id @default(cuid())
   workspaceId String

@@ -4,7 +4,7 @@ import { programEndsAt } from "../lib/time";
 import { parseTopics, sharedTopics } from "../lib/topics";
 import { designatedMentees, designatedMentors, designatedRoleIn, getCohort, type Cohort } from "../services/cohort.service";
 import { getMembership, upsertMembership } from "../services/membership.service";
-import { createMatch, findActiveMenteeMatchInCohort, findActivePair } from "../services/match.service";
+import { createMatch, findActivePair } from "../services/match.service";
 import { upsertFromSlack } from "../services/profile.service";
 import { launchMatch } from "./launchMatch";
 
@@ -68,16 +68,30 @@ export async function validateManualMatch(client: WebClient, input: ManualMatchI
   if (mentor && mentee && (await findActivePair(mentor.id, mentee.id))) {
     return { field: "mentee", message: "These two are already in an active mentorship together." };
   }
-  if (mentee) {
-    const existing = await findActiveMenteeMatchInCohort(mentee.id, input.cohortId);
-    if (existing) {
-      return {
-        field: "mentee",
-        message: `${mentee.displayName} already has an active mentor (${existing.mentor.displayName}) in ${cohort.name}.`,
-      };
-    }
-  }
+  // Capacity (1 active match per role per cohort) is NOT enforced here: admins may deliberately
+  // over-assign in an emergency. capacityWarnings() reports it so the override is visible.
   return null;
+}
+
+/**
+ * Over-capacity notes for a manual match: the pairing is allowed (admin override) but the
+ * admin is told when someone would exceed 1 active match per role in this cohort.
+ */
+export async function capacityWarnings(input: ManualMatchInput): Promise<string[]> {
+  const cohort = await getCohort(input.cohortId);
+  if (!cohort) return [];
+  const [mentorLoad, menteeLoad] = await Promise.all([
+    prisma.match.findMany({ where: { cohortId: cohort.id, status: "ACTIVE", mentor: { slackUserId: input.mentorSlackId } }, include: { mentee: true } }),
+    prisma.match.findMany({ where: { cohortId: cohort.id, status: "ACTIVE", mentee: { slackUserId: input.menteeSlackId } }, include: { mentor: true } }),
+  ]);
+  const warnings: string[] = [];
+  if (mentorLoad.length) {
+    warnings.push(`<@${input.mentorSlackId}> is already mentoring ${mentorLoad.map((m) => m.mentee.displayName).join(", ")} in ${cohort.name}.`);
+  }
+  if (menteeLoad.length) {
+    warnings.push(`<@${input.menteeSlackId}> already has a mentor (${menteeLoad.map((m) => m.mentor.displayName).join(", ")}) in ${cohort.name}.`);
+  }
+  return warnings;
 }
 
 /**

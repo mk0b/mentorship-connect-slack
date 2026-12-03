@@ -5,9 +5,8 @@ const person = (id: string, over: Partial<EngineCandidate> = {}): EngineCandidat
   id,
   role: "MENTEE",
   topics: [],
-  maxMentees: 1,
   isActive: true,
-  activeMenteeCount: 0,
+  hasActiveMentee: false,
   hasActiveMentor: false,
   ...over,
 });
@@ -24,18 +23,22 @@ describe("runEngine", () => {
     expect(pairs).toEqual([{ mentorId: "m2", menteeId: "e1", sharedTopics: ["a", "b", "c"] }]);
   });
 
-  it("respects mentor capacity, including existing active matches", () => {
-    const { pairs, unmatchedMenteeIds } = runEngine(
-      [mentor("m1", ["a"], { maxMentees: 2, activeMenteeCount: 1 }), mentee("e1", ["a"]), mentee("e2", ["a"])],
-      new Set(),
-    );
-    expect(pairs).toHaveLength(1);
+  it("caps mentors at 1 active mentee per cohort, including existing matches", () => {
+    const busy = runEngine([mentor("m1", ["a"], { hasActiveMentee: true }), mentee("e1", ["a"])], new Set());
+    expect(busy.pairs).toEqual([]);
+    expect(busy.unmatchedMenteeIds).toEqual(["e1"]);
+
+    const { pairs, unmatchedMenteeIds } = runEngine([mentor("m1", ["a"]), mentee("e1", ["a"]), mentee("e2", ["a"])], new Set());
+    expect(pairs).toHaveLength(1); // one mentee per round, never two
     expect(unmatchedMenteeIds).toHaveLength(1);
   });
 
-  it("lets a mentor with capacity take several mentees", () => {
-    const { pairs } = runEngine([mentor("m1", ["a"], { maxMentees: 2 }), mentee("e1", ["a"]), mentee("e2", ["a"])], new Set());
-    expect(pairs.map((p) => p.menteeId).sort()).toEqual(["e1", "e2"]);
+  it("gives a BOTH member one slot per role: mentor one person while being mentored by another", () => {
+    const people = [mentor("senior", ["x"]), person("mid", { role: "BOTH", topics: ["x"], hasActiveMentor: true }), mentee("junior", ["x"])];
+    // mid already has a mentor in this cohort, so their mentee slot is full, but they can still mentor.
+    const { pairs } = runEngine(people, new Set());
+    expect(pairs).toContainEqual({ mentorId: "mid", menteeId: "junior", sharedTopics: ["x"] });
+    expect(pairs.some((p) => p.menteeId === "mid")).toBe(false);
   });
 
   it("never re-pairs people who matched before, in either direction", () => {
@@ -83,7 +86,7 @@ describe("runEngine", () => {
   it("matches the seeded demo data as expected", () => {
     const { pairs } = runEngine(
       [
-        mentor("priya", ["eng_leadership", "system_design", "career_growth", "people_management"], { maxMentees: 2 }),
+        mentor("priya", ["eng_leadership", "system_design", "career_growth", "people_management"]),
         person("marcus", { role: "BOTH", topics: ["backend", "system_design", "code_quality", "public_speaking"] }),
         mentee("elena", ["system_design", "career_growth", "communication"]),
         mentee("sam", ["frontend", "design_ux", "public_speaking", "feedback"]),
@@ -92,16 +95,17 @@ describe("runEngine", () => {
       ],
       new Set(),
     );
+    // 1 mentee per mentor: Priya takes the best overlap (me); Marcus takes Elena (tie with Sam, stable order).
     expect(pairs).toContainEqual(expect.objectContaining({ mentorId: "priya", menteeId: "me" }));
-    expect(pairs).toContainEqual(expect.objectContaining({ mentorId: "priya", menteeId: "elena" }));
-    expect(pairs).toContainEqual(expect.objectContaining({ mentorId: "marcus", menteeId: "sam" }));
+    expect(pairs).toContainEqual(expect.objectContaining({ mentorId: "marcus", menteeId: "elena" }));
+    expect(pairs).toHaveLength(2);
   });
 });
 
 describe("people who haven't picked topics yet", () => {
   it("can be paired with anyone, but only after topical pairs", () => {
     const { pairs } = runEngine(
-      [mentor("m1", ["a"], { maxMentees: 2 }), mentee("topical", ["a"]), mentee("fresh", [])],
+      [mentor("m1", ["a"]), mentor("m2", ["a"]), mentee("topical", ["a"]), mentee("fresh", [])],
       new Set(),
     );
     expect(pairs.map((p) => p.menteeId)).toEqual(["topical", "fresh"]);

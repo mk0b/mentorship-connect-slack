@@ -69,7 +69,6 @@ export async function upsertFromSlack(client: WebClient, workspaceId: string, sl
 export interface ProfileUpdate {
   topics: string[];
   bio: string;
-  maxMentees: number;
   /** Mentor toolkit: go-to resources, one per line (null clears it). */
   defaultResources: string | null;
 }

@@ -64,11 +64,6 @@ export function buildHomeView({ profile, matches, org, programs, admin, now = ne
   }
 
   // ── Profile (shared across programs) ───────────────────────
-  // Max mentees only matters where this person can mentor.
-  const canMentor = programs.some((p) => {
-    const role = effectiveRole(p);
-    return role === "MENTOR" || role === "BOTH";
-  });
   blocks.push(
     divider(),
     {
@@ -83,7 +78,6 @@ export function buildHomeView({ profile, matches, org, programs, admin, now = ne
     },
     section(`*Topics*\n${formatTopics(topics)}`),
   );
-  if (canMentor) blocks.push(context(`🧭 Mentoring up to *${profile.maxMentees}* ${profile.maxMentees === 1 ? "person" : "people"} at a time, across all programs`));
   if (profile.bio.trim()) blocks.push(section(`*Bio*\n${profile.bio.trim()}`));
 
   // ── Programs (channel cohorts) with your role in each ──────

@@ -19,7 +19,6 @@ const DEMO_USERS: {
   role: Role;
   topics: string[];
   bio: string;
-  maxMentees: number;
   isActive: boolean;
 }[] = [
   {
@@ -28,7 +27,6 @@ const DEMO_USERS: {
     role: "MENTOR",
     topics: ["eng_leadership", "system_design", "career_growth", "people_management"],
     bio: "Staff engineer, 12 yrs. Led the payments platform rewrite. Happy to talk tech-lead growth and design reviews.",
-    maxMentees: 2,
     isActive: true,
   },
   {
@@ -37,7 +35,6 @@ const DEMO_USERS: {
     role: "BOTH",
     topics: ["backend", "system_design", "code_quality", "public_speaking"],
     bio: "Senior backend engineer. Can mentor on APIs and code reviews; looking to grow as a conference speaker.",
-    maxMentees: 1,
     isActive: true,
   },
   {
@@ -46,7 +43,6 @@ const DEMO_USERS: {
     role: "MENTEE",
     topics: ["system_design", "career_growth", "communication"],
     bio: "Mid-level engineer, 3 yrs. Aiming for senior in the next year.",
-    maxMentees: 1,
     isActive: true,
   },
   {
@@ -55,7 +51,6 @@ const DEMO_USERS: {
     role: "MENTEE",
     topics: ["frontend", "design_ux", "public_speaking", "feedback"],
     bio: "Frontend dev who joined 4 months ago. Want to get better at presenting my work.",
-    maxMentees: 1,
     isActive: true,
   },
   {
@@ -64,14 +59,13 @@ const DEMO_USERS: {
     role: "MENTOR",
     topics: ["data_ml", "product_thinking", "career_growth"],
     bio: "ML lead. Currently on parental leave, so paused for now.",
-    maxMentees: 1,
     isActive: false,
   },
 ];
 
 /**
  * Every demo profile joins the seeded cohort. They can't really be channel members, so
- * they're listed in demoMemberIds. That covers a Mentor with capacity 2, someone who is
+ * they're listed in demoMemberIds. That covers a Mentor, someone who is
  * Both, two Mentees, and a paused Mentor.
  */
 const COHORT_DEMO_MEMBERS = DEMO_USERS.map((u) => u.slackUserId);
@@ -142,7 +136,7 @@ async function main() {
 
   for (const u of DEMO_USERS) {
     // Shared profile fields only; role/isActive become the demo cohort membership (seedCohort).
-    const data = { displayName: u.displayName, topics: u.topics, bio: u.bio, maxMentees: u.maxMentees, isDemo: true };
+    const data = { displayName: u.displayName, topics: u.topics, bio: u.bio, isDemo: true };
     await prisma.userProfile.upsert({
       where: { workspaceId_slackUserId: { workspaceId, slackUserId: u.slackUserId } },
       create: { workspaceId, slackUserId: u.slackUserId, ...data },

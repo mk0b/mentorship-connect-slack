@@ -55,7 +55,7 @@ export function buildManualMatchModal(cohorts: Cohort[], selectedCohortId: strin
         },
       },
       context(
-        "Both people get the same intro group DM, check-ins, and notes as an auto-match. Profiles are created automatically for anyone who hasn't set one up. Manual matches can go over a mentor's capacity and can re-pair people who've been matched before.",
+        "Both people get the same intro group DM, check-ins, and notes as an auto-match. Profiles are created automatically for anyone who hasn't set one up. As an admin override, manual matches can go over the usual limit of 1 active match per role per cohort, and can re-pair people who've been matched before.",
       ),
     ],
   };
