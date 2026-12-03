@@ -10,7 +10,7 @@ import { listNotes } from "../../services/notes.service";
 import { getProfile, upsertFromSlack } from "../../services/profile.service";
 import { getFeedback } from "../../services/feedback.service";
 import { buildWrapUpModal } from "../blocks/wrapUpModal";
-import { buildSettingsModal, parseCohortModalMeta, parseDurationType } from "../blocks/cohortModal";
+import { buildCohortAdminModal, buildSettingsModal, parseCohortModalMeta, parseDurationType } from "../blocks/cohortModal";
 import { log } from "../../lib/log";
 import { buildManualMatchModal } from "../blocks/manualMatchModal";
 import { completedMessage, matchResultModal, renewedMessage } from "../blocks/messages";
@@ -74,9 +74,13 @@ export function registerActions(app: App) {
   app.action<ButtonBody>(IDS.actions.runAutoMatch, async ({ ack, body, action, client, context }) => {
     await ack();
     const workspaceId = teamIdOf(context, body);
-    if (!(await isAdmin(client, workspaceId, body.user.id))) return tell(client, body, "Only Mentorship Connect admins can run matching.");
+    if (!(await isAdmin(client, workspaceId, body.user.id))) {
+      log.warn(`Run Auto-Match denied for non-admin ${body.user.id} (cohort ${action.value})`);
+      return tell(client, body, "🔒 Only Mentorship Connect admins can run matching. Nothing was changed.");
+    }
     const cohortId = cohortIdFrom(action);
     if (!cohortId) return tell(client, body, "Pick a cohort to match.");
+    log.info(`Run Auto-Match requested by admin ${body.user.id} for cohort ${cohortId}`); // audit trail
 
     // Show progress right away (trigger_id expires in 3s), then fill in results. When clicked
     // inside a modal (the post-save view), reuse that modal instead of opening another.
@@ -122,7 +126,29 @@ export function registerActions(app: App) {
     const cohort = cohortId ? await getCohort(cohortId) : null;
     if (!cohort || cohort.workspaceId !== workspaceId) return tell(client, body, "That cohort no longer exists.");
     const activeMatches = await countActiveMatchesInCohort(workspaceId, cohort.id);
-    await client.views.open({ trigger_id: body.trigger_id, view: buildSettingsModal(cohort, activeMatches) });
+    const view = buildSettingsModal(cohort, activeMatches);
+    // From inside a modal (the Admin Tools window) Slack requires views.push.
+    if (body.view?.type === "modal") await client.views.push({ trigger_id: body.trigger_id, view });
+    else await client.views.open({ trigger_id: body.trigger_id, view });
+  });
+
+  // Channel card "🛠️ Admin Tools": check admin status first, then show the admin actions in a
+  // private window. Non-admins never see an admin button or a "Run it" confirmation.
+  app.action<ButtonBody>(IDS.actions.adminTools, async ({ ack, body, action, client, context }) => {
+    await ack();
+    const workspaceId = teamIdOf(context, body);
+    if (!(await isAdmin(client, workspaceId, body.user.id))) {
+      log.info(`Admin Tools denied for non-admin ${body.user.id}`);
+      return tell(
+        client,
+        body,
+        "🔒 Admin Tools are only for Mentorship Connect program admins. To take part, use *🚀 Set Up My Profile*. For changes to this program, ask your program admin.",
+      );
+    }
+    const cohortId = cohortIdFrom(action);
+    const cohort = cohortId ? await getCohort(cohortId) : null;
+    if (!cohort || cohort.workspaceId !== workspaceId) return tell(client, body, "That cohort no longer exists.");
+    await client.views.open({ trigger_id: body.trigger_id, view: buildCohortAdminModal(cohort) });
   });
 
   // Configure Cohort: the "Cycle duration" radio has dispatch_action, so toggling it lands

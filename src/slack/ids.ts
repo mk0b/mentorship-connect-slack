@@ -5,6 +5,7 @@ export const IDS = {
     runAutoMatch: "admin_run_auto_match", // value: cohortId
     createManualMatch: "admin_create_manual_match", // value: cohortId
     configureCohort: "cohort_configure", // value: cohortId
+    adminTools: "cohort_admin_tools", // value: cohortId. Channel card: admin check first, then a private admin window
     logNote: "match_log_note",
     setGoal: "match_set_goal", // value: matchId
     viewNotes: "match_view_notes",
@@ -22,6 +23,7 @@ export const IDS = {
     goal: "goal_modal",
     wrapUp: "wrap_up_modal",
     cohortSaved: "cohort_saved_modal",
+    cohortAdmin: "cohort_admin_modal",
   },
   profile: {
     role: "role",

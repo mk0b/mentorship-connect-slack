@@ -1,4 +1,4 @@
-import type { KnownBlock, PlainTextOption, View } from "@slack/types";
+import type { ActionsBlockElement, KnownBlock, PlainTextOption, View } from "@slack/types";
 import { designatedMentees, designatedMentors, type Cohort } from "../../services/cohort.service";
 import { toYmd } from "../../lib/time";
 import { CADENCE_LABEL, CADENCE_PHRASE, CADENCES } from "../../lib/cadence";
@@ -286,5 +286,54 @@ export function buildSettingsSavedView(cohort: Cohort, outcome: { movedMatches: 
     title: plain("Configure Cohort"),
     close: plain("Done"),
     blocks,
+  };
+}
+
+/**
+ * Private admin window opened from the channel card's "🛠️ Admin Tools" button, only after the
+ * server has confirmed the clicker is an admin. Its buttons reuse the normal handlers, which
+ * re-check admin status and update or push this modal.
+ */
+export function buildCohortAdminModal(cohort: Cohort): View {
+  const elements: ActionsBlockElement[] = [];
+  if (cohort.isActive && cohort.matchingMode === "AUTO") {
+    elements.push({
+      type: "button",
+      action_id: IDS.actions.runAutoMatch,
+      value: cohort.id,
+      style: "primary",
+      text: plain("⚡ Run Auto-Match Now"),
+      confirm: {
+        title: plain("Run matching now?"),
+        text: { type: "mrkdwn", text: "This pairs every eligible mentee in this channel right away and opens their group DMs." },
+        confirm: plain("Run it"),
+        deny: plain("Cancel"),
+      },
+    });
+  }
+  if (cohort.isActive) {
+    elements.push({
+      type: "button",
+      action_id: IDS.actions.createManualMatch,
+      value: cohort.id,
+      ...(cohort.matchingMode === "MANUAL" ? { style: "primary" as const } : {}),
+      text: plain("🤝 Create Manual Match"),
+    });
+  }
+  elements.push({ type: "button", action_id: IDS.actions.configureCohort, value: cohort.id, text: plain("⚙️ Configure Cohort") });
+
+  return {
+    type: "modal",
+    callback_id: IDS.views.cohortAdmin,
+    title: plain("Admin Tools"),
+    close: plain("Close"),
+    blocks: [
+      section(`*${cohort.name}*  <#${cohort.channelId}>`),
+      context(
+        `${cohort.matchingMode === "AUTO" ? "⚡ Auto-Match" : "✋ Manual"} · runs ${programLengthText(cohort)} · meet ${CADENCE_PHRASE[cohort.meetingCadence]}`,
+        ...(cohort.isActive ? [] : ["⏸️ Inactive"]),
+      ),
+      { type: "actions", elements },
+    ],
   };
 }

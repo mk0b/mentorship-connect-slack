@@ -18,6 +18,7 @@
   3. Apply it with `prisma migrate deploy`.
 
   Use **UTC** (`date -u +%Y%m%d%H%M%S`) for the folder name so it sorts after earlier migrations.
+- Never put admin actions on shared messages such as channel cards: everyone sees them, and Slack shows `confirm` dialogs before the server can check. Route them through an admin-checked button that opens a private modal (see `adminTools`). Always re-check admin status in the handler too.
 - Slack rejects buttons with an empty `value`, and the error fails the whole Home tab or message. Always give a button a non-empty value.
 - Seeded demo users (`UDEMO…`, `isDemo`) aren't real Slack accounts. Code that DMs people must go through `src/services/delivery.service.ts`, which handles that case.
 - Never commit `.env`. App-level tokens may start with `xoxe.xapp-`, not just `xapp-`.
