@@ -1,4 +1,4 @@
-import type { ActionsBlockElement, KnownBlock, PlainTextOption, View } from "@slack/types";
+import type { KnownBlock, PlainTextOption, View } from "@slack/types";
 import { designatedMentees, designatedMentors, type Cohort } from "../../services/cohort.service";
 import { toYmd } from "../../lib/time";
 import { CADENCE_LABEL, CADENCE_PHRASE, CADENCES } from "../../lib/cadence";
@@ -290,50 +290,22 @@ export function buildSettingsSavedView(cohort: Cohort, outcome: { movedMatches: 
 }
 
 /**
- * Private admin window opened from the channel card's "🛠️ Admin Tools" button, only after the
- * server has confirmed the clicker is an admin. Its buttons reuse the normal handlers, which
- * re-check admin status and update or push this modal.
+ * "Run matching now?" confirmation for the cohort card's Run Auto-Match button. The card button
+ * has no Slack `confirm` (Slack would show that to non-admins before the server can check), so
+ * the handler checks admin status first and only then opens this for admins. Submitting it runs
+ * matching (see the IDS.views.runMatchConfirm view handler). private_metadata = cohortId.
  */
-export function buildCohortAdminModal(cohort: Cohort): View {
-  const elements: ActionsBlockElement[] = [];
-  if (cohort.isActive && cohort.matchingMode === "AUTO") {
-    elements.push({
-      type: "button",
-      action_id: IDS.actions.runAutoMatch,
-      value: cohort.id,
-      style: "primary",
-      text: plain("⚡ Run Auto-Match Now"),
-      confirm: {
-        title: plain("Run matching now?"),
-        text: { type: "mrkdwn", text: "This pairs every eligible mentee in this channel right away and opens their group DMs." },
-        confirm: plain("Run it"),
-        deny: plain("Cancel"),
-      },
-    });
-  }
-  if (cohort.isActive) {
-    elements.push({
-      type: "button",
-      action_id: IDS.actions.createManualMatch,
-      value: cohort.id,
-      ...(cohort.matchingMode === "MANUAL" ? { style: "primary" as const } : {}),
-      text: plain("🤝 Create Manual Match"),
-    });
-  }
-  elements.push({ type: "button", action_id: IDS.actions.configureCohort, value: cohort.id, text: plain("⚙️ Configure Cohort") });
-
+export function buildRunMatchConfirmModal(cohort: Cohort): View {
   return {
     type: "modal",
-    callback_id: IDS.views.cohortAdmin,
-    title: plain("Admin Tools"),
-    close: plain("Close"),
+    callback_id: IDS.views.runMatchConfirm,
+    private_metadata: cohort.id,
+    title: plain("Run Auto-Match"),
+    submit: plain("Run it"),
+    close: plain("Cancel"),
     blocks: [
-      section(`*${cohort.name}*  <#${cohort.channelId}>`),
-      context(
-        `${cohort.matchingMode === "AUTO" ? "⚡ Auto-Match" : "✋ Manual"} · runs ${programLengthText(cohort)} · meet ${CADENCE_PHRASE[cohort.meetingCadence]}`,
-        ...(cohort.isActive ? [] : ["⏸️ Inactive"]),
-      ),
-      { type: "actions", elements },
+      section(`*Run matching now for ${cohort.name}?*`),
+      section("This pairs every eligible mentee in this channel right away and opens their group DMs."),
     ],
   };
 }

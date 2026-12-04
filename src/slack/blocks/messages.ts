@@ -285,14 +285,19 @@ export function cohortWelcomeMessage(cohort: Cohort): Message {
     ? "Program admins pair mentors and mentees by hand"
     : "I'll pair mentees with mentors *in this channel* who share their interests";
   const preassigned = hasDesignations(cohort);
-  // This card is one shared channel message, so it can't show admin actions only to admins.
-  // A single "Admin Tools" button is checked server-side BEFORE anything is shown: admins get a
-  // private window with the actions; everyone else gets an "admins only" note. (Admin buttons
-  // with a Slack `confirm` dialog here would let anyone click through "Run it" before the check.)
+  // This card is one shared channel message, so everyone sees the admin buttons. None of them may
+  // use a Slack `confirm`: Slack would show it to non-admins before the server can check. Instead
+  // the handlers check admin status first: non-admins get an "only admins" note naming the admins,
+  // and Run Auto-Match opens an app-built confirmation for admins only.
   const buttons: ActionsBlockElement[] = [
     { type: "button", action_id: IDS.actions.editProfile, value: cohort.id, style: "primary", text: plain("🚀 Set Up My Profile") },
-    { type: "button", action_id: IDS.actions.adminTools, value: cohort.id, text: plain("🛠️ Admin Tools") },
   ];
+  if (manual) {
+    buttons.push({ type: "button", action_id: IDS.actions.createManualMatch, value: cohort.id, text: plain("🤝 Create Manual Match (Admin)") });
+  } else if (cohort.matchingMode === "AUTO") {
+    buttons.push({ type: "button", action_id: IDS.actions.runAutoMatch, value: cohort.id, text: plain("⚡ Run Auto-Match Now (Admin)") });
+  }
+  buttons.push({ type: "button", action_id: IDS.actions.configureCohort, value: cohort.id, text: plain("⚙️ Configure Cohort (Admin)") });
 
   return {
     text: `${cohort.name} is now a Mentorship Connect cohort`,
@@ -310,7 +315,11 @@ export function cohortWelcomeMessage(cohort: Cohort): Message {
           : "*To take part:* set up your profile and choose whether you're a mentor, a mentee, or both.",
       ),
       { type: "actions", elements: buttons },
-      context("🔒 *Admin Tools* (matching and cohort settings) are for program admins only."),
+      context(
+        manual
+          ? "🔒 *Create Manual Match* and *Configure Cohort* are for program admins."
+          : "🔒 *Run Auto-Match Now* and *Configure Cohort* are for program admins.",
+      ),
     ],
   };
 }

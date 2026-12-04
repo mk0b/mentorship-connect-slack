@@ -1,35 +1,54 @@
 import { describe, expect, it } from "vitest";
 import type { Cohort } from "../src/services/cohort.service";
 import { cohortWelcomeMessage } from "../src/slack/blocks/messages";
-import { buildCohortAdminModal } from "../src/slack/blocks/cohortModal";
+import { buildRunMatchConfirmModal } from "../src/slack/blocks/cohortModal";
 import { IDS } from "../src/slack/ids";
 
 const cohort = (over: Partial<Cohort> = {}) =>
   ({ id: "c1", channelId: "C1", name: "Find a Mentor", cycleWeeks: 8, endDate: null, matchingMode: "AUTO", meetingCadence: "BIWEEKLY",
     isActive: true, designatedMentorIds: [], designatedMenteeIds: [], ...over }) as unknown as Cohort;
-const actionIds = (blocks: any[]) => blocks.flatMap((b) => (b.type === "actions" ? b.elements.map((e: any) => e.action_id) : []));
-const ADMIN_ACTIONS = [IDS.actions.runAutoMatch, IDS.actions.createManualMatch, IDS.actions.configureCohort];
+const buttons = (blocks: any[]) => blocks.flatMap((b) => (b.type === "actions" ? b.elements : []));
 
-describe("cohort channel card (seen by everyone)", () => {
-  it("never exposes admin actions directly, in any mode: only Set Up My Profile + Admin Tools", () => {
-    for (const matchingMode of ["AUTO", "MANUAL"] as const) {
-      const ids = actionIds(cohortWelcomeMessage(cohort({ matchingMode } as Partial<Cohort>)).blocks);
-      expect(ids).toEqual([IDS.actions.editProfile, IDS.actions.adminTools]);
-      for (const a of ADMIN_ACTIONS) expect(ids).not.toContain(a);
-    }
-  });
-
-  it("has no confirm dialogs a non-admin could click through", () => {
-    expect(JSON.stringify(cohortWelcomeMessage(cohort()).blocks)).not.toContain('"confirm"');
-  });
-});
-
-describe("Admin Tools window (shown only after the admin check)", () => {
-  it("offers the mode's actions plus Configure Cohort", () => {
-    expect(actionIds(buildCohortAdminModal(cohort()).blocks)).toEqual(ADMIN_ACTIONS);
-    expect(actionIds(buildCohortAdminModal(cohort({ matchingMode: "MANUAL" } as Partial<Cohort>)).blocks)).toEqual([
+describe("cohort channel card (one shared message everyone sees)", () => {
+  it("shows Set Up My Profile, the mode's admin action, and Configure Cohort", () => {
+    expect(buttons(cohortWelcomeMessage(cohort()).blocks).map((e: any) => e.action_id)).toEqual([
+      IDS.actions.editProfile,
+      IDS.actions.runAutoMatch,
+      IDS.actions.configureCohort,
+    ]);
+    expect(buttons(cohortWelcomeMessage(cohort({ matchingMode: "MANUAL" } as Partial<Cohort>)).blocks).map((e: any) => e.action_id)).toEqual([
+      IDS.actions.editProfile,
       IDS.actions.createManualMatch,
       IDS.actions.configureCohort,
     ]);
+  });
+
+  it("labels every admin button '(Admin)'", () => {
+    for (const matchingMode of ["AUTO", "MANUAL"] as const) {
+      const admin = buttons(cohortWelcomeMessage(cohort({ matchingMode } as Partial<Cohort>)).blocks).filter(
+        (e: any) => e.action_id !== IDS.actions.editProfile,
+      );
+      for (const b of admin) expect(b.text.text).toMatch(/\(Admin\)$/);
+    }
+  });
+
+  // Regression guard: Slack shows a button's `confirm` dialog to everyone before the server can
+  // check who clicked, so a non-admin could click through "Run it". The admin check (and the
+  // admin-only confirmation modal) happens server-side instead.
+  it("has no Slack confirm dialogs, in any mode", () => {
+    for (const matchingMode of ["AUTO", "MANUAL"] as const) {
+      expect(JSON.stringify(cohortWelcomeMessage(cohort({ matchingMode } as Partial<Cohort>)).blocks)).not.toContain('"confirm"');
+    }
+  });
+});
+
+describe("Run Auto-Match confirmation (opened only for admins)", () => {
+  it("asks before running, and carries the cohort id", () => {
+    const view = buildRunMatchConfirmModal(cohort()) as any;
+    expect(view.callback_id).toBe(IDS.views.runMatchConfirm);
+    expect(view.private_metadata).toBe("c1");
+    expect(view.submit.text).toBe("Run it");
+    expect(view.close.text).toBe("Cancel");
+    expect(JSON.stringify(view.blocks)).toContain("Run matching now for Find a Mentor?");
   });
 });

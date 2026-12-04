@@ -13,7 +13,8 @@ import { log } from "../../lib/log";
 import { parseCadence } from "../../lib/cadence";
 import type { ProfileModalMeta } from "../blocks/profileModal";
 import { getProfile, updateProfile } from "../../services/profile.service";
-import { completedMessage, endDateChangedMessage, goalUpdatedMessage, kudosMessage, noteCardMessage } from "../blocks/messages";
+import { completedMessage, endDateChangedMessage, goalUpdatedMessage, kudosMessage, matchResultModal, noteCardMessage } from "../blocks/messages";
+import { runMatching } from "../../matching/runMatching";
 import { isEndingEarly, PAUSE_VALUE } from "../blocks/wrapUpModal";
 import { upsertFeedback } from "../../services/feedback.service";
 import { prisma } from "../../db/client";
@@ -266,6 +267,27 @@ export function registerAdminViews(app: App) {
     for (const person of [updated.mentor, updated.mentee]) {
       if (!person.isDemo) await publishHome(client, workspaceId, person.slackUserId).catch(() => undefined);
     }
+  });
+
+  // Admin clicked "Run it" in the app-built "Run matching now?" confirmation (opened from the
+  // cohort card only after an admin check). Re-check, show progress in place, then the results.
+  app.view(IDS.views.runMatchConfirm, async ({ ack, view, body, client, context }) => {
+    const workspaceId = teamIdOf(context, body);
+    const profile = await getProfile(workspaceId, body.user.id);
+    if (!profile?.isAdmin) {
+      log.warn(`Run Auto-Match confirmation denied for non-admin ${body.user.id}`);
+      await ack({
+        response_action: "update",
+        view: { ...matchResultModal("loading"), blocks: [{ type: "section", text: { type: "mrkdwn", text: "🔒 Only Mentorship Connect admins can run matching. Nothing was changed." } }] },
+      });
+      return;
+    }
+    const cohortId = view.private_metadata;
+    log.info(`Run Auto-Match requested by admin ${body.user.id} for cohort ${cohortId}`); // audit trail
+    await ack({ response_action: "update", view: matchResultModal("loading") });
+    const summary = await runMatching(client, workspaceId, { cohortId });
+    await client.views.update({ view_id: view.id, view: matchResultModal(summary) });
+    await publishHome(client, workspaceId, body.user.id);
   });
 
   app.view(IDS.views.manualMatch, async ({ ack, view, body, client, context }) => {

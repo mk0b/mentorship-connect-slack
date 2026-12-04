@@ -35,7 +35,7 @@
   - **`BROWSE` (V2 Roadmap):** Stubbed in `matchingMode` so mentees can browse/request available mentors in a future release.
 - **Manual Matching Visibility:**
   - Every program row in the **App Home Admin dashboard** has a **🤝 Create Manual Match** button that pre-selects that program in the modal. On `MANUAL` cohorts it is the primary action, with a note saying pairings are created by hand.
-  - On `MANUAL` cohorts, the channel welcome card also shows **🤝 Create Manual Match**. Like **Configure Cohort**, it's visible to everyone, and non-admins who click it get a private "admins only" message. *Superseded (Dec 2026) by **Admin Actions Never on Shared Messages** below: the card now has one 🛠️ Admin Tools button.*
+  - On `MANUAL` cohorts, the channel welcome card also shows **🤝 Create Manual Match**. Like **Configure Cohort**, it's visible to everyone, and non-admins who click it get a private "admins only" message. *(Card buttons are labelled "(Admin)" and checked server-side before anything opens. See **Admin Buttons on Shared Messages**.)*
   - The channel card is **kept in sync with cohort settings**. Saving *Configure Cohort* updates the original card in place, so the button appears or disappears when the mode changes. Cohorts created before cards were tracked get a fresh card once.
 - **Cohort Role Pre-Assignment (Interns vs. Mentors):**
   - People teams usually know up front who the interns (Mentees) and employee volunteers (Mentors) are, and interns shouldn't be able to register as Mentors. *Configure Cohort* has two optional `multi_users_select` inputs, **Designated Mentees** and **Designated Mentors**, stored on the `Cohort` as `designatedMenteeIds` / `designatedMentorIds`.
@@ -122,17 +122,18 @@
   - **New matches:** `endsAt` is the fixed end date if one is set and still in the future, otherwise `startedAt + cycleWeeks`. Once a fixed date has passed, new matches fall back to weeks until an admin sets a new date.
   - **Editable anytime:** when the program has active matches, the settings modal offers **"Also move the end date of N active matches to the new end date"**, ticked by default. Pairs whose `endsAt` actually changes get a short 📅 notice in their group DM. Check-in stages (midpoint, wrap-up) adjust automatically because they're based on each match's own start and end dates.
 - **Run Auto-Match from Cohort Management:**
-  - **⚡ Run Auto-Match Now** is available wherever admins manage a cohort, so they don't have to go back to App Home: on each program's App Home row, on the cohort's **channel card** when the cohort is in `AUTO` mode (admin-only on click), and **right after saving** *Configure Cohort*. *(The channel-card placement moved into the 🛠️ Admin Tools window. See **Admin Actions Never on Shared Messages**.)*
+  - **⚡ Run Auto-Match Now** is available wherever admins manage a cohort, so they don't have to go back to App Home: on each program's App Home row, on the cohort's **channel card** when the cohort is in `AUTO` mode (admin-only on click), and **right after saving** *Configure Cohort*. *(From the card, admins get an app-built "Run matching now?" confirmation. See **Admin Buttons on Shared Messages**.)*
   - After saving, the form is replaced by a **"✅ Saved"** view. It has **⚡ Run Auto-Match Now** for `AUTO` cohorts and **🤝 Create Manual Match** for `MANUAL` ones. Results appear in that same window.
-- **Admin Actions Never on Shared Messages**, decided Dec 2026:
+- **Admin Buttons on Shared Messages**, decided Dec 2026:
   - **Bug found in testing:** a non-admin test account could click **⚡ Run Auto-Match Now** on a cohort's channel card and confirm *"Run it"*. The server refused (no matching ran), but it looked as if it had worked, and the refusal was an easy-to-miss "only visible to you" message.
-  - **Cause:** a channel message is one shared message, so it can't show different buttons to different people. Slack also shows a button's `confirm` dialog in the person's own app, before the app can check who's clicking.
-  - **Rule:** shared messages (channel cards) never carry admin actions directly. The cohort card has just **🚀 Set Up My Profile** and **🛠️ Admin Tools**.
-    - **Admin Tools** checks admin status on the server **first**. Admins then get a private window with *Run Auto-Match Now*, *Create Manual Match* and *Configure Cohort*.
-    - Everyone else gets an "admins only" note, with no confirmation step that looks like it worked.
-  - **Defense in depth:** every admin action handler still re-checks admin status. Admin buttons only appear on admin-only surfaces: the App Home admin section, the Admin Tools and post-save windows, and admin DMs.
-  - **Audit:** auto-match requests are logged with the requesting admin's id, and denied attempts are logged too.
-  - Existing cards were updated in place when this shipped.
+  - **Cause:** a channel card is one shared message, so everyone sees the same buttons. Slack also shows a button's `confirm` dialog in the person's own app, *before* the app can check who clicked.
+  - **Rule:** admin buttons may stay on shared messages, but they must **never use Slack's `confirm`**.
+    - The card shows **🚀 Set Up My Profile**, **⚡ Run Auto-Match Now (Admin)** or **🤝 Create Manual Match (Admin)**, and **⚙️ Configure Cohort (Admin)**.
+    - Each handler checks admin status on the server **first**.
+    - **Non-admins:** nothing opens. They get an "only admins can …" note that **names up to 3 program admins** to ask.
+    - **Admins:** Run Auto-Match opens an **app-built "Run matching now?" confirmation** (*Run it* / *Cancel*). Submitting it re-checks admin status, then shows progress and results in the same window.
+  - **Defense in depth:** every admin handler (and the confirmation's submit) re-checks admin status. Auto-match requests and denied attempts are logged for auditing.
+  - **Superseded approach:** for one release the card had a single **🛠️ Admin Tools** button that opened a private admin window. It was reverted because Megan preferred the original card's look and flow.
 
 ### 4. Roadmap Parking Lot (V2 & Beyond)
 - **Browse & Request Mode:** Allow mentees to filter and request open mentors directly in App Home when `matchingMode === "BROWSE"`.
