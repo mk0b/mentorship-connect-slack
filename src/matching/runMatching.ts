@@ -50,6 +50,10 @@ async function doRun(client: WebClient, workspaceId: string, cohortId: string, n
     summary.errors.push(`${cohort.name} is inactive.`);
     return summary;
   }
+  if (!cohort.isConfigured) {
+    summary.errors.push(`${cohort.name} isn't configured yet. Open Configure Cohort first.`);
+    return summary;
+  }
   if (cohort.matchingMode !== "AUTO") {
     summary.errors.push(`${cohort.name} uses ${cohort.matchingMode} matching. Use "Create Manual Match" instead.`);
     return summary;

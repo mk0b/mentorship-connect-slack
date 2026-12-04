@@ -172,37 +172,90 @@ export function buildHomeView({ profile, matches, org, programs, admin, now = ne
 
 const MODE_LABEL: Record<MatchingMode, string> = { AUTO: "⚡ Auto-Match", MANUAL: "✋ Manual", BROWSE: "🔍 Browse (V2)" };
 
-const lastRun = (at: Date | null) => (at ? `last auto-match ${slackDate(at, "{date_short} {time}")}` : "auto-match hasn't run yet");
 
-/** Buttons for one cohort: auto-match (AUTO cohorts), manual match, and settings. */
-function cohortActions(cohort: Cohort): KnownBlock {
-  const elements: ActionsBlockElement[] = [];
-  if (cohort.matchingMode === "AUTO") {
-    elements.push({
-      type: "button",
-      action_id: IDS.actions.runAutoMatch,
-      value: cohort.id,
-      style: "primary",
-      text: plain("⚡ Match Cohort Now"),
-      confirm: {
-        title: plain("Run matching now?"),
-        text: { type: "mrkdwn", text: "This pairs every eligible mentee in this channel right away and opens their group DMs." },
-        confirm: plain("Run it"),
-        deny: plain("Cancel"),
+/**
+ * One cohort's admin row, in one of two states (see "Configure-First Cohort Setup" in PRODUCT_NOTES):
+ *  - Setup Needed (!isConfigured): a prompt to configure, Configure Cohort + Update My Profile,
+ *    and no matching buttons, so new admins aren't tempted to match on unconfigured defaults.
+ *  - Configured: a compact inline summary plus ONLY the matching button for the saved mode.
+ * Everything is inline in App Home; no extra "admin menu" modal hop.
+ */
+function cohortAdminRow({ cohort, activeMatches, activeMembers }: AdminData["cohorts"][number]): KnownBlock[] {
+  const configure = (primary: boolean): ActionsBlockElement => ({
+    type: "button",
+    action_id: IDS.actions.configureCohort,
+    value: cohort.id,
+    ...(primary ? { style: "primary" as const } : {}),
+    text: plain("⚙️ Configure Cohort"),
+  });
+
+  if (!cohort.isConfigured) {
+    return [
+      section(`*${cohort.name}*  <#${cohort.channelId}>  ·  🟡 *Setup Needed*`),
+      context(
+        `<#${cohort.channelId}> needs to be configured before matching: cycle length or end date, meeting cadence, role locks, and matching mode.`,
+      ),
+      {
+        type: "actions",
+        elements: [
+          configure(true),
+          { type: "button", action_id: IDS.actions.editProfile, value: cohort.id, text: plain("✏️ Update My Profile") },
+        ],
       },
-    });
+    ];
   }
-  elements.push(
-    {
-      type: "button",
-      action_id: IDS.actions.createManualMatch,
-      value: cohort.id,
-      ...(cohort.matchingMode === "MANUAL" ? { style: "primary" as const } : {}),
-      text: plain("🤝 Create Manual Match"),
-    },
-    { type: "button", action_id: IDS.actions.configureCohort, value: cohort.id, text: plain("✏️ Edit Cohort") },
-  );
-  return { type: "actions", elements };
+
+  const roster =
+    `*${activeMembers}* active members` +
+    (hasDesignations(cohort) ? `\n🔒 ${designatedMentees(cohort).length} mentees · ${designatedMentors(cohort).length} mentors locked` : "");
+  const fields = [
+    `*Matching*\n${MODE_LABEL[cohort.matchingMode]}`,
+    `*Duration*\nRuns ${programLengthText(cohort)}`,
+    `*Cadence*\nMeet ${CADENCE_PHRASE[cohort.meetingCadence]}`,
+    `*Roster*\n${roster}`,
+    `*Active pairs*\n*${activeMatches}*`,
+    ...(cohort.matchingMode === "AUTO" ? [`*Last auto-match*\n${cohort.lastMatchRunAt ? slackDate(cohort.lastMatchRunAt, "{date_short} {time}") : "Not run yet"}`] : []),
+  ];
+
+  // Only the matching button for the saved mode, next to Configure Cohort.
+  const elements: ActionsBlockElement[] = [];
+  const extra: KnownBlock[] = [];
+  switch (cohort.matchingMode) {
+    case "AUTO":
+      elements.push({
+        type: "button",
+        action_id: IDS.actions.runAutoMatch,
+        value: cohort.id,
+        style: "primary",
+        text: plain("⚡ Run Auto Match"),
+        // Slack `confirm` is fine here: App Home's admin section is only shown to admins.
+        confirm: {
+          title: plain("Run matching now?"),
+          text: { type: "mrkdwn", text: "This pairs every eligible mentee in this channel right away and opens their group DMs." },
+          confirm: plain("Run it"),
+          deny: plain("Cancel"),
+        },
+      });
+      break;
+    case "MANUAL":
+      elements.push({ type: "button", action_id: IDS.actions.createManualMatch, value: cohort.id, style: "primary", text: plain("🤝 Pair Manually") });
+      break;
+    case "BROWSE":
+      extra.push(context("🔍 *Browse & Request* is coming in V2. Switch to Auto-Match or Manual in Configure Cohort to pair people today."));
+      break;
+    default: {
+      const unreachable: never = cohort.matchingMode;
+      throw new Error(`Unknown matching mode: ${unreachable}`);
+    }
+  }
+  elements.push(configure(false));
+
+  return [
+    section(`*${cohort.name}*  <#${cohort.channelId}>  ·  🟢 Configured`),
+    { type: "section", fields: fields.map((text) => ({ type: "mrkdwn" as const, text })) },
+    ...extra,
+    { type: "actions", elements },
+  ];
 }
 
 function adminBlocks(org: Org, admin: AdminData): KnownBlock[] {
@@ -224,22 +277,7 @@ function adminBlocks(org: Org, admin: AdminData): KnownBlock[] {
       ),
     );
   }
-  for (const { cohort, activeMatches, activeMembers } of admin.cohorts) {
-    blocks.push(
-      section(
-        `*${cohort.name}*  <#${cohort.channelId}>\n${MODE_LABEL[cohort.matchingMode]} · runs ${programLengthText(cohort)} · meet ${CADENCE_PHRASE[cohort.meetingCadence]} · *${activeMembers}* active members · *${activeMatches}* active matches`,
-      ),
-      context(
-        cohort.matchingMode === "AUTO"
-          ? lastRun(cohort.lastMatchRunAt)
-          : "✋ *Manual cohort:* use *🤝 Create Manual Match* to pair a mentor and mentee from this program",
-        ...(hasDesignations(cohort)
-          ? [`🔒 Roles pre-assigned: ${designatedMentees(cohort).length} mentees · ${designatedMentors(cohort).length} mentors`]
-          : []),
-      ),
-      cohortActions(cohort),
-    );
-  }
+  for (const row of admin.cohorts) blocks.push(...cohortAdminRow(row));
   blocks.push(context("🔒 *Browse & Request* (mentees pick from a mentor directory): _coming in V2_"));
   return blocks;
 }

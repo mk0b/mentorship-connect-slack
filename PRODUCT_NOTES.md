@@ -34,7 +34,7 @@
   - **`MANUAL` (People Team Assignment):** Allows People/HR admins to hand-pick pairs via Slack user dropdowns (`users_select`) + an optional pairing note, triggering the exact same group DM, welcome card, session notes, and check-in cadence as an auto-match.
   - **`BROWSE` (V2 Roadmap):** Stubbed in `matchingMode` so mentees can browse/request available mentors in a future release.
 - **Manual Matching Visibility:**
-  - Every program row in the **App Home Admin dashboard** has a **🤝 Create Manual Match** button that pre-selects that program in the modal. On `MANUAL` cohorts it is the primary action, with a note saying pairings are created by hand.
+  - Every program row in the **App Home Admin dashboard** has a **🤝 Create Manual Match** button that pre-selects that program in the modal. On `MANUAL` cohorts it is the primary action, with a note saying pairings are created by hand. *(Superseded Dec 2026 by **Configure-First Cohort Setup**: each configured row shows only its mode's matching button, so Pair Manually appears on MANUAL cohorts only.)*
   - On `MANUAL` cohorts, the channel welcome card also shows **🤝 Create Manual Match**. Like **Configure Cohort**, it's visible to everyone, and non-admins who click it get a private "admins only" message. *(Card buttons are labelled "(Admin)" and checked server-side before anything opens. See **Admin Buttons on Shared Messages**.)*
   - The channel card is **kept in sync with cohort settings**. Saving *Configure Cohort* updates the original card in place, so the button appears or disappears when the mode changes. Cohorts created before cards were tracked get a fresh card once.
 - **Cohort Role Pre-Assignment (Interns vs. Mentors):**
@@ -134,6 +134,25 @@
     - **Admins:** Run Auto-Match opens an **app-built "Run matching now?" confirmation** (*Run it* / *Cancel*). Submitting it re-checks admin status, then shows progress and results in the same window.
   - **Defense in depth:** every admin handler (and the confirmation's submit) re-checks admin status. Auto-match requests and denied attempts are logged for auditing.
   - **Superseded approach:** for one release the card had a single **🛠️ Admin Tools** button that opened a private admin window. It was reverted because Megan preferred the original card's look and flow.
+- **Kickoff Message Conventions**, decided Dec 2026: the 3-way group DM kickoff should feel warm, clear and scannable.
+  - **Greeting** to both people by @-mention (demo users by bold name), naming the cohort and its channel: *"You've been paired in **{Cohort}** (#channel)."*
+  - **A two-column fields block:** 🧭 Mentor, 🌱 Mentee, 📅 **Duration** (`N weeks (until <date>)` for week-based cohorts, or `Through <date>` when the cohort has a fixed end date), and 🗓️ **Cadence** (`Weekly` / `Bi-weekly` / `Monthly`).
+  - **Shared topics** appear only when the pair has overlapping topics.
+  - **The 💬 Pairing note** appears **only** when a manual match has a non-empty note. It's never shown for auto-matches or blank notes.
+  - **✅ Two first steps:**
+    1. Schedule the first chat and agree on a **Shared Goal**, using the recommended cadence.
+    2. Log session notes anytime via `/mentor-notes` or **Log Session**: topics, takeaways and growth wins, action items, resources.
+  - **Buttons:** **🎯 Set Shared Goal** (primary) and **📝 Log Session**. A 💡 tip points to App Home for matches, the shared goal, profile and resources, and wrap-up.
+  - The three kickoff conversation questions were dropped from this message to keep it scannable. Stage-based check-ins are unchanged.
+- **Configure-First Cohort Setup (`isConfigured`)**, decided Dec 2026:
+  - **Why:** a brand-new cohort (bot invited to e.g. `#engineering-intern`) used to show matching buttons straight away with default settings, and the scheduler could auto-match it on the next match day.
+  - **State:** `Cohort.isConfigured` defaults to `false` and becomes `true` **only** when an admin saves *Configure Cohort*. Re-inviting the bot doesn't reset it. Cohorts that existed when this shipped were backfilled to `true`.
+  - **Server guards:** `runMatching`, the weekly scheduler and manual pairing all refuse unconfigured cohorts. The manual-match cohort picker lists configured cohorts only. Hidden buttons aren't the only protection.
+  - **App Home admin rows** (one row per cohort, inline, with no extra admin-menu modal):
+    - **🟡 Setup Needed:** a prompt to configure duration, cadence, role locks and matching mode. Buttons are **⚙️ Configure Cohort** (primary) and **✏️ Update My Profile**, with **no** matching buttons.
+    - **🟢 Configured:** a compact fields summary showing Matching mode, Duration, Cadence, Roster (active members, plus locked mentee/mentor counts), Active pairs and, for Auto, the last auto-match. Then **only** the button for the saved mode: **⚡ Run Auto Match** (AUTO) or **🤝 Pair Manually** (MANUAL), plus **⚙️ Configure Cohort**. BROWSE (V2) shows Configure Cohort and a "coming in V2" note.
+    - No extra secondary admin actions for now (Megan's decision).
+  - **Channel card:** until configured, it shows only 🚀 Set Up My Profile + ⚙️ Configure Cohort (Admin), says matching starts once the program is set up, and tells admins to configure it first. Once configured, the card is refreshed to the usual mode button. It still has no Slack `confirm`.
 
 ### 4. Roadmap Parking Lot (V2 & Beyond)
 - **Browse & Request Mode:** Allow mentees to filter and request open mentors directly in App Home when `matchingMode === "BROWSE"`.

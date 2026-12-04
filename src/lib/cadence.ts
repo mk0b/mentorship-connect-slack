@@ -24,3 +24,6 @@ export const CADENCES = Object.keys(CADENCE_WEEKS) as MeetingCadence[];
 
 export const parseCadence = (value: string | null | undefined): MeetingCadence =>
   CADENCES.includes(value as MeetingCadence) ? (value as MeetingCadence) : "BIWEEKLY";
+
+/** Short labels for compact displays such as the kickoff message fields. */
+export const CADENCE_SHORT: Record<MeetingCadence, string> = { WEEKLY: "Weekly", BIWEEKLY: "Bi-weekly", MONTHLY: "Monthly" };

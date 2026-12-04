@@ -35,6 +35,9 @@ export async function validateManualMatch(client: WebClient, input: ManualMatchI
   if (!cohort || !cohort.isActive || cohort.workspaceId !== input.workspaceId) {
     return { field: "cohort", message: "Pick an active cohort." };
   }
+  if (!cohort.isConfigured) {
+    return { field: "cohort", message: `${cohort.name} isn't configured yet. Open Configure Cohort first.` };
+  }
   if (designatedMentees(cohort).includes(input.mentorSlackId)) {
     return { field: "mentor", message: `This person is a designated Mentee in ${cohort.name}, so they can't mentor here.` };
   }

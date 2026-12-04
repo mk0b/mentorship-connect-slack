@@ -6,7 +6,7 @@ import { IDS } from "../src/slack/ids";
 
 const cohort = (over: Partial<Cohort> = {}) =>
   ({ id: "c1", channelId: "C1", name: "Find a Mentor", cycleWeeks: 8, endDate: null, matchingMode: "AUTO", meetingCadence: "BIWEEKLY",
-    isActive: true, designatedMentorIds: [], designatedMenteeIds: [], ...over }) as unknown as Cohort;
+    isActive: true, isConfigured: true, designatedMentorIds: [], designatedMenteeIds: [], ...over }) as unknown as Cohort;
 const buttons = (blocks: any[]) => blocks.flatMap((b) => (b.type === "actions" ? b.elements : []));
 
 describe("cohort channel card (one shared message everyone sees)", () => {
@@ -38,6 +38,19 @@ describe("cohort channel card (one shared message everyone sees)", () => {
   it("has no Slack confirm dialogs, in any mode", () => {
     for (const matchingMode of ["AUTO", "MANUAL"] as const) {
       expect(JSON.stringify(cohortWelcomeMessage(cohort({ matchingMode } as Partial<Cohort>)).blocks)).not.toContain('"confirm"');
+    }
+  });
+});
+
+describe("cohort card before an admin has configured the program", () => {
+  it("shows only Set Up My Profile + Configure Cohort, and points admins to configure first", () => {
+    for (const matchingMode of ["AUTO", "MANUAL"] as const) {
+      const msg = cohortWelcomeMessage(cohort({ matchingMode, isConfigured: false } as Partial<Cohort>));
+      expect(buttons(msg.blocks).map((e: any) => e.action_id)).toEqual([IDS.actions.editProfile, IDS.actions.configureCohort]);
+      const text = JSON.stringify(msg.blocks);
+      expect(text).toContain("configure this program first");
+      expect(text).not.toContain('"confirm"');
+      expect(text).not.toContain("Mentorships run"); // no unconfigured defaults advertised
     }
   });
 });

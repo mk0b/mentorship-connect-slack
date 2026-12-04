@@ -36,8 +36,8 @@ Every program is a Slack channel, so start by making a test channel into a demo 
 2. **Home → 🚀 Set Up Profile.**
    - Pick the topics *System design*, *Career growth* and *Engineering leadership*. These overlap most with Priya.
    - Under **Your role in each program**, choose **Mentee** and **Active** for your test cohort.
-3. **Admin → 🎓 Cohort Channels → ⚡ Match Cohort Now** on your cohort. You'll get a 🧪 *demo match* DM from the bot.
-   - The cohort must be in **Auto-Match** mode. Switch it with **✏️ Edit Cohort** if needed.
+3. **Admin → 🎓 Cohort Channels**: new cohorts show **🟡 Setup Needed**. Click **⚙️ Configure Cohort**, choose **Auto-Match** and save. Then click **⚡ Run Auto Match**. You'll get a 🧪 *demo match* DM from the bot.
+   - Matching is refused until a cohort has been configured once.
    - Seeded users aren't real Slack accounts, so demo matches go to a 1:1 DM with you instead of a 3-way group DM.
    - Matches between two demo users are recorded but not posted.
 4. Click **📝 Log Session Note** (or run `/mentor-notes` in that DM). Add a link under **📚 Resources Shared**, and a note card gets posted.
@@ -73,7 +73,8 @@ To see a real 3-way group DM, invite a second account to the sandbox, add it to 
 - App Home shows everyone the program channels they belong to, or how to join one.
 
 **Matching modes**, set per cohort:
-- `AUTO`: weekly on match day, or on demand with **⚡ Match Cohort Now** / **Run Auto-Match Now**.
+- `AUTO`: weekly on match day, or on demand with **⚡ Run Auto Match** (App Home) / **Run Auto-Match Now (Admin)** (channel card).
+- New cohorts must be configured once (**⚙️ Configure Cohort**) before any matching. Until then they show **Setup Needed**.
 - `MANUAL`: admins pair people with **🤝 Create Manual Match**.
 - `BROWSE`: coming in V2.
 
@@ -86,7 +87,7 @@ To see a real 3-way group DM, invite a second account to the sandbox, add it to 
 1. Invite the bot to a channel and join it yourself.
 2. Copy the channel ID: click the channel name, choose **About**, and look at the bottom of the panel.
 3. Run `npm run seed -- --cohort=C0123ABCD`. Priya, Elena and Sam become demo members of that cohort, since seeded users can't really join channels.
-4. Click **⚡ Match Cohort Now** from Home.
+4. Click **⚡ Run Auto Match** from Home. If the cohort shows **Setup Needed**, configure it first.
 
 > Newer features need extra scopes and events: cohorts need `channels:read`, `groups:read` and the `member_joined_channel` / `member_left_channel` events, and group DM topic headers need `mpim:write.topic` and `im:write.topic`. If you created the app from an older `manifest.json`, paste the new one into **App Manifest** in your app settings and click **Reinstall to Workspace**.
 

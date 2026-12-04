@@ -123,6 +123,7 @@ model Cohort {
   matchingMode        MatchingMode   @default(AUTO)
   meetingCadence      MeetingCadence @default(BIWEEKLY) // recommended meeting frequency; paces check-ins
   isActive            Boolean        @default(true)
+  isConfigured        Boolean        @default(false) // set only when an admin saves Configure Cohort; matching refuses until then
   demoMemberIds       Json           @default("[]") // dev only: seeded demo slackUserIds treated as channel members
   // Optional role pre-assignment (e.g. interns vs. employee volunteers). Slack user ids.
   // Listed people get their profile role locked, and cohort matching only uses them on that side.

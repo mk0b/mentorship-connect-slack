@@ -226,6 +226,7 @@ export function registerAdminViews(app: App) {
       matchingMode,
       meetingCadence,
       isActive,
+      isConfigured: true, // saving Configure Cohort is what makes a cohort ready for matching
       designatedMenteeIds: [...menteeIds, ...keepDemo(existing.designatedMenteeIds)],
       designatedMentorIds: [...mentorIds, ...keepDemo(existing.designatedMentorIds)],
     });

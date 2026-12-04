@@ -25,7 +25,8 @@ export async function runTick(client: WebClient, now = new Date()) {
         // Channel cohorts are the only programs; there is no workspace-wide pool.
         const summaries: MatchRunSummary[] = [];
         for (const cohort of await listActiveCohorts(org.workspaceId)) {
-          if (cohort.matchingMode === "AUTO" && dueToday(cohort.lastMatchRunAt, now)) {
+          // Unconfigured cohorts are never auto-matched (admins must save Configure Cohort first).
+          if (cohort.isConfigured && cohort.matchingMode === "AUTO" && dueToday(cohort.lastMatchRunAt, now)) {
             summaries.push(await runMatching(client, org.workspaceId, { cohortId: cohort.id, now }));
           }
         }

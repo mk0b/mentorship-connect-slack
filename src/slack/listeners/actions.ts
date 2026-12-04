@@ -123,8 +123,11 @@ export function registerActions(app: App) {
       log.warn(`Create Manual Match denied for non-admin ${body.user.id}`);
       return tell(client, body, await adminOnlyNotice(workspaceId, "create matches"));
     }
-    const cohorts = await listActiveCohorts(workspaceId);
-    if (!cohorts.length) return tell(client, body, "There are no active cohorts yet. Invite the bot to a program channel first.");
+    // Only configured cohorts can be paired (new cohorts must go through Configure Cohort first).
+    const cohorts = (await listActiveCohorts(workspaceId)).filter((c) => c.isConfigured);
+    if (!cohorts.length) {
+      return tell(client, body, "There are no configured cohorts yet. Open *⚙️ Configure Cohort* on a program first, then pair people.");
+    }
     const view = buildManualMatchModal(cohorts, cohortIdFrom(action));
     // From inside a modal Slack requires views.push; elsewhere open a new modal.
     if (body.view?.type === "modal") await client.views.push({ trigger_id: body.trigger_id, view });

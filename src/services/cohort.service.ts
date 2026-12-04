@@ -49,6 +49,8 @@ export function updateCohort(
     matchingMode: MatchingMode;
     meetingCadence: MeetingCadence;
     isActive: boolean;
+    /** True once an admin has saved Configure Cohort; matching refuses unconfigured cohorts. */
+    isConfigured: boolean;
     designatedMentorIds: string[];
     designatedMenteeIds: string[];
   },

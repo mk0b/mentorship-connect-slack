@@ -3,12 +3,12 @@ import { hasDesignations, type Cohort } from "../../services/cohort.service";
 import type { MatchWithPeople } from "../../services/match.service";
 import type { MatchRunSummary } from "../../matching/runMatching";
 import { PROMPTS, type PromptKind } from "../../scheduler/prompts";
-import { slackDate } from "../../lib/time";
+import { slackDate, totalWeeks } from "../../lib/time";
 import { formatTopics, parseTopics } from "../../lib/topics";
 import { IDS } from "../ids";
 import { clip, context, divider, header, plain, programLengthText, quoted, section } from "./common";
 import { formatResources } from "../../lib/resources";
-import { CADENCE_PHRASE } from "../../lib/cadence";
+import { CADENCE_PHRASE, CADENCE_SHORT } from "../../lib/cadence";
 
 type Message = { text: string; blocks: KnownBlock[] };
 
@@ -45,34 +45,58 @@ export function welcomeMessage(match: MatchWithPeople, opts: { demoPartnerName?:
       context(`🧪 *Demo match* with *${opts.demoPartnerName}*, a seeded profile. In a real workspace this would be a 3-way group DM.`),
     );
   }
-  const program = ` for the *<#${match.cohort.channelId}>* mentorship cohort`;
+  // Kickoff conventions (see PRODUCT_NOTES.md): warm greeting naming the cohort + channel,
+  // scannable Duration/Cadence fields, the pairing note ONLY when an admin wrote one, two
+  // concrete first steps, an App Home tip, and Set Shared Goal / Log Session buttons.
+  const { cohort } = match;
+  const duration = cohort.endDate
+    ? `Through ${slackDate(match.endsAt)}`
+    : `${totalWeeks(match.startedAt, match.endsAt)} weeks (until ${slackDate(match.endsAt)})`;
   blocks.push(
     header("🎉 You've been matched!"),
     section(
-      `${mention(match.mentor)} meet ${mention(match.mentee)}! You've been matched${program}.\n` +
-        `🧭 *Mentor:* ${mention(match.mentor)}\n🌱 *Mentee:* ${mention(match.mentee)}`,
+      `👋 ${mention(match.mentor)} and ${mention(match.mentee)}, welcome to your mentorship!\n` +
+        `You've been paired in *${cohort.name}* (<#${cohort.channelId}>).`,
     ),
+    {
+      type: "section",
+      fields: [
+        { type: "mrkdwn", text: `*🧭 Mentor*\n${mention(match.mentor)}` },
+        { type: "mrkdwn", text: `*🌱 Mentee*\n${mention(match.mentee)}` },
+        { type: "mrkdwn", text: `*📅 Duration*\n${duration}` },
+        { type: "mrkdwn", text: `*🗓️ Cadence*\n${CADENCE_SHORT[cohort.meetingCadence]}` },
+      ],
+    },
   );
-  if (match.pairingNote) {
+  if (topics.length) blocks.push(section(`*🤝 You both care about:* ${formatTopics(topics)}`));
+  const note = match.pairingNote?.trim();
+  if (note) {
     const by = match.createdBySlackId ? ` from <@${match.createdBySlackId}>` : "";
-    blocks.push(section(`💬 *Why you two${by}:*\n${quoted(match.pairingNote)}`));
+    blocks.push(section(`*💬 Pairing note${by}*\n${quoted(note)}`));
   }
-  if (topics.length) blocks.push(section(`*You both care about:* ${formatTopics(topics)}`));
   blocks.push(
-    // The cohort's configured cadence drives both the recommendation and the check-in pace.
-    section(`🗓️ We recommend meeting *${CADENCE_PHRASE[match.cohort.meetingCadence]}* during this cohort.`),
-    context(`📅 This mentorship runs until ${slackDate(match.endsAt)}. I'll check in ${CADENCE_PHRASE[match.cohort.meetingCadence]} with conversation prompts.`),
     divider(),
-    ...promptBlocks("KICKOFF"),
-    section("*🎯 Start here:* agree on one *main goal* for this mentorship and save it. You'll both see it on your Home tab all cycle long."),
+    section(
+      "*✅ First steps*\n" +
+        `1. *Schedule your first chat* and agree on a *Shared Goal* for this cycle. Save it below so you both see it on App Home. We recommend meeting *${CADENCE_PHRASE[cohort.meetingCadence]}*.\n` +
+        "2. *Log session notes anytime* with `/mentor-notes` or *Log Session*: topics, takeaways and growth wins, action items, and resources you shared.",
+    ),
     {
       type: "actions",
       elements: [
-        goalButton(match, "primary"),
-        { type: "button", action_id: IDS.actions.logNote, value: match.id, text: plain("📝 Log Session Note") },
-        { type: "button", action_id: IDS.actions.viewNotes, value: match.id, text: plain("📚 View Past Notes") },
+        {
+          type: "button",
+          action_id: IDS.actions.setGoal,
+          value: match.id,
+          style: "primary",
+          text: plain(match.mainGoal ? "🎯 Update Shared Goal" : "🎯 Set Shared Goal"),
+        },
+        { type: "button", action_id: IDS.actions.logNote, value: match.id, text: plain("📝 Log Session") },
       ],
     },
+    context(
+      "💡 Open Mentorship Connect's *Home* tab anytime to see your active matches, update your shared goal, manage your profile and resources, or wrap up the cycle.",
+    ),
   );
   const where = ` (${match.cohort.name})`;
   return { text: `You've been matched${where}: ${match.mentor.displayName} ↔ ${match.mentee.displayName}`, blocks };
@@ -281,9 +305,14 @@ export function matchResultModal(summary: MatchRunSummary | "loading"): View {
  */
 export function cohortWelcomeMessage(cohort: Cohort): Message {
   const manual = cohort.matchingMode === "MANUAL";
-  const how = manual
-    ? "Program admins pair mentors and mentees by hand"
-    : "I'll pair mentees with mentors *in this channel* who share their interests";
+  // Until an admin saves Configure Cohort, the card guides admins to set it up first and shows
+  // no matching button (matching on unconfigured defaults is refused anyway).
+  const configured = cohort.isConfigured;
+  const how = !configured
+    ? "Program admins are setting this program up. Matching starts once it's configured"
+    : manual
+      ? "Program admins pair mentors and mentees by hand"
+      : "I'll pair mentees with mentors *in this channel* who share their interests";
   const preassigned = hasDesignations(cohort);
   // This card is one shared channel message, so everyone sees the admin buttons. None of them may
   // use a Slack `confirm`: Slack would show it to non-admins before the server can check. Instead
@@ -292,9 +321,9 @@ export function cohortWelcomeMessage(cohort: Cohort): Message {
   const buttons: ActionsBlockElement[] = [
     { type: "button", action_id: IDS.actions.editProfile, value: cohort.id, style: "primary", text: plain("🚀 Set Up My Profile") },
   ];
-  if (manual) {
+  if (configured && manual) {
     buttons.push({ type: "button", action_id: IDS.actions.createManualMatch, value: cohort.id, text: plain("🤝 Create Manual Match (Admin)") });
-  } else if (cohort.matchingMode === "AUTO") {
+  } else if (configured && cohort.matchingMode === "AUTO") {
     buttons.push({ type: "button", action_id: IDS.actions.runAutoMatch, value: cohort.id, text: plain("⚡ Run Auto-Match Now (Admin)") });
   }
   buttons.push({ type: "button", action_id: IDS.actions.configureCohort, value: cohort.id, text: plain("⚙️ Configure Cohort (Admin)") });
@@ -306,8 +335,10 @@ export function cohortWelcomeMessage(cohort: Cohort): Message {
       section(
         `Hi everyone! <#${cohort.channelId}> is now the *${cohort.name}* mentorship cohort.\n\n` +
           `• ${how}.\n` +
-          `• Each pair gets a private group DM with conversation prompts and a shared notes log.\n` +
-          `• Mentorships run ${programLengthText(cohort)}, and pairs meet *${CADENCE_PHRASE[cohort.meetingCadence]}*.`,
+          `• Each pair gets a private group DM with conversation prompts and a shared notes log.` +
+          (configured
+            ? `\n• Mentorships run ${programLengthText(cohort)}, and pairs meet *${CADENCE_PHRASE[cohort.meetingCadence]}*.`
+            : ""),
       ),
       section(
         preassigned
@@ -316,9 +347,11 @@ export function cohortWelcomeMessage(cohort: Cohort): Message {
       ),
       { type: "actions", elements: buttons },
       context(
-        manual
-          ? "🔒 *Create Manual Match* and *Configure Cohort* are for program admins."
-          : "🔒 *Run Auto-Match Now* and *Configure Cohort* are for program admins.",
+        !configured
+          ? "👋 *Admins:* configure this program first (duration, cadence, role locks and matching mode) with *⚙️ Configure Cohort (Admin)* above or on Mentorship Connect's Home tab."
+          : manual
+            ? "🔒 *Create Manual Match* and *Configure Cohort* are for program admins."
+            : "🔒 *Run Auto-Match Now* and *Configure Cohort* are for program admins.",
       ),
     ],
   };
